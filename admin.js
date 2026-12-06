@@ -15,6 +15,7 @@ exports.start = function start(ctx) {
   if (!PORT) { console.log('Painel de PINs desligado (ADMIN_PORT=0).'); return; }
   const token = crypto.randomBytes(24).toString('hex');
   const page = fs.readFileSync(path.join(__dirname, 'admin', 'index.html'), 'utf8').replace('__TOKEN__', token);
+  const icon = fs.readFileSync(path.join(__dirname, 'public', 'favicon.svg'), 'utf8');
   const hostOk = (h) => h === `127.0.0.1:${PORT}` || h === `localhost:${PORT}`;
   const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Content-Security-Policy': "default-src 'self' 'unsafe-inline'; frame-ancestors 'none'" }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
   const readBody = (req) => new Promise((resolve, reject) => {
@@ -63,6 +64,7 @@ exports.start = function start(ctx) {
       ctx.store.maxUsers = n; ctx.persist();
       return list();
     },
+    'POST /api/stop': async () => { setTimeout(() => process.exit(0), 300); return { ok: true }; }, // saida limpa (codigo 0): a tarefa nao reinicia
     'POST /api/unlock': async () => { ctx.clearLocks(); return { ok: true }; },
   };
 
@@ -70,6 +72,7 @@ exports.start = function start(ctx) {
     if (!hostOk(req.headers.host)) return send(res, 403, { error: 'Host nao permitido.' });
     const url = new URL(req.url, 'http://x');
     if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/index.html')) return send(res, 200, page, 'text/html');
+    if (req.method === 'GET' && url.pathname === '/favicon.svg') return send(res, 200, icon, 'image/svg+xml');
     if (!url.pathname.startsWith('/api/')) return send(res, 404, { error: 'Nao encontrado.' });
     if (req.headers.origin && req.headers.origin !== `http://${req.headers.host}`) return send(res, 403, { error: 'Origem nao permitida.' });
     const given = Buffer.from(String(req.headers['x-admin-token'] || ''));

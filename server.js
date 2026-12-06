@@ -47,7 +47,6 @@ function persist() { // grava em arquivo temporario e troca (nunca deixa o confi
   try { fs.copyFileSync(CONFIG_PATH, CONFIG_PATH + '.bak'); } catch {}
   fs.renameSync(tmp, CONFIG_PATH);
 }
-const cur = () => store.tvs.find((t) => t.id === store.active) || {};
 function patchTv(id, patch) {
   const t = store.tvs.find((x) => x.id === id);
   if (t) { Object.assign(t, patch); persist(); }
@@ -84,6 +83,10 @@ let freshPin = null;
   const legacy = store.pin ? hashPin(store.pin) : store.pinHash;
   if (legacy) { store.users.unshift({ id: crypto.randomBytes(6).toString('hex'), name: 'Principal', pinHash: legacy, createdAt: Date.now(), lastSeen: null }); delete store.pin; delete store.pinHash; dirty = true; }
   if (!(store.maxUsers >= 1)) { store.maxUsers = 5; dirty = true; }
+  // atalhos de apps eram por TV (compartilhados); agora sao por pessoa e por TV. Os antigos ficam com o primeiro usuario.
+  for (const tv of store.tvs) {
+    if (tv.shortcuts && store.users[0]) { store.users[0].shortcuts = store.users[0].shortcuts || {}; store.users[0].shortcuts[tv.id] = tv.shortcuts; delete tv.shortcuts; dirty = true; }
+  }
   if (process.argv.includes('--new-pin')) {
     freshPin = newPin();
     if (store.users.length) store.users[0].pinHash = hashPin(freshPin); else store.users.push(newUser('Principal', freshPin));
@@ -95,6 +98,7 @@ let freshPin = null;
   if (dirty) persist();
 }
 const envPinHash = process.env.PIN ? hashPin(process.env.PIN) : null;
+const envUser = { id: 'env', name: '(variavel PIN)', shortcuts: {}, active: undefined };
 const procKey = crypto.randomBytes(32);
 const fastKey = (pin) => crypto.createHmac('sha256', procKey).update(String(pin)).digest('hex'); // PIN ja validado: evita refazer o scrypt a cada clique
 const pinCache = new Map(); // fastKey -> id do usuario
@@ -103,11 +107,11 @@ const SLOW_MAX = 40; // erros por minuto, no servidor todo; acima disso so PINs 
 function findUser(given) {
   const k = fastKey(given);
   const id = pinCache.get(k);
-  if (id) { const u = id === 'env' ? { id: 'env', name: '(variavel PIN)' } : store.users.find((x) => x.id === id); if (u) return u; pinCache.delete(k); }
+  if (id) { const u = id === 'env' ? envUser : store.users.find((x) => x.id === id); if (u) return u; pinCache.delete(k); }
   const now = Date.now();
   while (slowFails.length && slowFails[0] < now - 60000) slowFails.shift();
   if (slowFails.length >= SLOW_MAX) return 'busy';
-  if (envPinHash && checkHash(given, envPinHash)) { pinCache.set(k, 'env'); return { id: 'env', name: '(variavel PIN)' }; }
+  if (envPinHash && checkHash(given, envPinHash)) { pinCache.set(k, 'env'); return envUser; }
   for (const u of store.users) if (checkHash(given, u.pinHash)) { pinCache.set(k, u.id); return u; }
   slowFails.push(now);
   return null;
@@ -131,6 +135,7 @@ function pinOk(req) {
   if (u === 'busy') return 'locked';
   if (u) {
     fails.delete(ip);
+    req.user = u;
     if (u.id !== 'env' && (!u.lastSeen || Date.now() - u.lastSeen > 600000)) { u.lastSeen = Date.now(); persist(); }
     return 'ok';
   }
@@ -143,22 +148,42 @@ function pinOk(req) {
 const adminCtx = { store, persist, hashPin, newPin, newUser, clearPinCache: () => pinCache.clear(), clearLocks: () => { fails.clear(); slowFails.length = 0; } };
 
 // ------------------------------------------------------------- TV connection
-let tv = null;
-let state = { connected: false, pairing: false, error: null };
-
-let pointerSock = null;
-function disconnect() {
-  pointerSock = null;
-  if (tv) { try { tv.disconnect(); } catch {} tv = null; }
-  state = { connected: false, pairing: false, error: null };
-  nowOn = { volume: null, muted: null, appId: null, channel: null };
+// Uma conexao (Link) por TV. Cada pessoa tem a sua TV ativa (user.active): trocar de TV de uma pessoa nao mexe nas outras.
+// A TV fisica e compartilhada (ligar/desligar de um aparece para quem usa a mesma TV); atalhos e aviso sao por pessoa.
+const links = new Map(); // id da TV -> Link
+const tvRec = (id) => store.tvs.find((x) => x.id === id);
+const allUsers = () => [...store.users, envUser];
+const activeIdOf = (u) => { const id = u.active || store.active; return tvRec(id) ? id : (store.tvs[0] ? store.tvs[0].id : null); };
+function newLink(id) {
+  return { id, tv: null, state: { connected: false, pairing: false, error: null }, pointerSock: null, nowOn: { volume: null, muted: null, appId: null, channel: null }, appIcons: new Map(), transition: null, notice: null, misses: 0 };
+}
+function getLink(id) { if (!links.has(id)) { links.set(id, newLink(id)); connect(links.get(id)); } return links.get(id); }
+function dropLink(id) { const L = links.get(id); if (!L) return; disconnect(L); links.delete(id); }
+function gcLinks() { const used = new Set(allUsers().map(activeIdOf)); for (const id of [...links.keys()]) if (!used.has(id)) dropLink(id); }
+// contexto de uma chamada: pessoa, TV ativa dela e a conexao dessa TV
+function ctxOf(user) {
+  const id = activeIdOf(user);
+  return { user, tvId: id, t: id ? tvRec(id) : null, get L() { return id ? getLink(id) : null; } };
+}
+// escolhe a TV de uma pessoa; force = abre uma conexao nova (botao Reconectar)
+function switchTo(user, id, force) {
+  user.active = id; persist(); gcLinks();
+  const L = links.get(id);
+  if (L) { if (force || !L.state.connected) connect(L); } else getLink(id);
 }
 
-function connect() {
-  disconnect();
-  const id = store.active;
-  const t = cur();
-  if (!t.ip) { state.error = 'Configure o IP da TV.'; return; }
+function disconnect(L) {
+  L.pointerSock = null;
+  if (L.tv) { try { L.tv.disconnect(); } catch {} L.tv = null; }
+  L.state = { connected: false, pairing: false, error: null };
+  L.nowOn = { volume: null, muted: null, appId: null, channel: null };
+}
+
+function connect(L) {
+  disconnect(L);
+  const id = L.id;
+  const t = tvRec(id);
+  if (!t || !t.ip) { L.state.error = 'Configure o IP da TV.'; return; }
   const me = lgtv2({
     url: 'ws://' + t.ip + ':3000',
     timeout: 5000,
@@ -166,51 +191,48 @@ function connect() {
     clientKey: t.clientKey,
     saveKey: (key, cb) => { patchTv(id, { clientKey: key }); cb && cb(); },
   });
-  tv = me;
-  const live = () => tv === me; // ignora eventos de uma conexao antiga
-  me.on('prompt', () => { if (!live()) return; state.pairing = true; state.error = null; });
+  L.tv = me;
+  const live = () => L.tv === me; // ignora eventos de uma conexao antiga
+  me.on('prompt', () => { if (!live()) return; L.state.pairing = true; L.state.error = null; });
   me.on('connect', () => {
     if (!live()) return;
-    state.connected = true; state.pairing = false; state.error = null;
-    if (transition && transition.kind === 'on') transition = null;
-    subscribeLive(me, live);
-    loadApps();
-    const rec = store.tvs.find((x) => x.id === id);
+    L.state.connected = true; L.state.pairing = false; L.state.error = null;
+    if (L.transition && L.transition.kind === 'on') L.transition = null;
+    subscribeLive(L, me, live);
+    loadApps(L);
+    const rec = tvRec(id);
     if (rec && !rec.mac) detectMac(rec.ip).then((mac) => patchTv(id, { mac })).catch(() => {});
   });
-  me.on('close', () => { if (live()) state.connected = false; });
-  me.on('error', (e) => { if (live()) { state.connected = false; state.error = String((e && e.message) || e); } });
+  me.on('close', () => { if (live()) L.state.connected = false; });
+  me.on('error', (e) => { if (live()) { L.state.connected = false; L.state.error = String((e && e.message) || e); } });
 }
 
-function request(uri, payload) {
+function request(L, uri, payload) {
   return new Promise((resolve, reject) => {
-    if (!tv || !state.connected) return reject(new Error('TV desconectada (ligada? aceitou o pareamento?).'));
-    tv.request(uri, payload, (err, res) => (err ? reject(err) : resolve(res)));
+    if (!L || !L.tv || !L.state.connected) return reject(new Error('TV desconectada (ligada? aceitou o pareamento?).'));
+    L.tv.request(uri, payload, (err, res) => (err ? reject(err) : resolve(res)));
   });
 }
 
-function pressButton(name) {
+function pressButton(L, name) {
   return new Promise((resolve, reject) => {
-    if (!tv || !state.connected) return reject(new Error('TV desconectada.'));
+    if (!L || !L.tv || !L.state.connected) return reject(new Error('TV desconectada.'));
     const send = (sock) => { sock.send('button', { name }); resolve(); };
-    if (pointerSock) return send(pointerSock);
-    tv.getSocket('ssap://com.webos.service.networkinput/getPointerInputSocket', (err, sock) => {
+    if (L.pointerSock) return send(L.pointerSock);
+    L.tv.getSocket('ssap://com.webos.service.networkinput/getPointerInputSocket', (err, sock) => {
       if (err) return reject(err);
-      pointerSock = sock;
-      sock.on && sock.on('close', () => { pointerSock = null; });
+      L.pointerSock = sock;
+      sock.on && sock.on('close', () => { L.pointerSock = null; });
       send(sock);
     });
   });
 }
 
 // ------------------------------------------------- o que a TV esta exibindo (assinaturas SSAP)
-let nowOn = { volume: null, muted: null, appId: null, channel: null };
-let appIcons = new Map(); // id -> { title, icon }
-
-async function loadApps() {
+async function loadApps(L) {
   try {
-    const r = await request('ssap://com.webos.applicationManager/listLaunchPoints');
-    appIcons = new Map((r.launchPoints || []).map((a) => [a.id, { title: a.title, icon: a.largeIcon || a.mediumLargeIcon || a.icon || '' }]));
+    const r = await request(L, 'ssap://com.webos.applicationManager/listLaunchPoints');
+    L.appIcons = new Map((r.launchPoints || []).map((a) => [a.id, { title: a.title, icon: a.largeIcon || a.mediumLargeIcon || a.icon || '' }]));
   } catch {}
 }
 
@@ -219,38 +241,38 @@ const SYSTEM_APPS = {
   'com.webos.app.settings': 'Configurações', 'com.webos.app.inputmgr': 'Entradas', 'com.webos.app.discovery': 'Descobrir',
   'com.webos.app.screensaver': 'Protetor de tela',
 };
-function appTitle(id) {
+function appTitle(L, id) {
   if (!id) return null;
-  const a = appIcons.get(id);
+  const a = L.appIcons.get(id);
   if (a && a.title) return a.title;
   const hd = /^com\.webos\.app\.hdmi(\d)$/.exec(id);
   if (hd) return 'HDMI ' + hd[1];
   return SYSTEM_APPS[id] || id;
 }
 
-function subscribeLive(me, isCurrent) {
+function subscribeLive(L, me, isCurrent) {
   me.subscribe('ssap://audio/getStatus', (err, r) => {
     if (!isCurrent() || err || !r) return;
-    if (typeof r.volume === 'number') nowOn.volume = r.volume;
-    if (typeof r.mute === 'boolean') nowOn.muted = r.mute;
-    else if (typeof r.muted === 'boolean') nowOn.muted = r.muted;
+    if (typeof r.volume === 'number') L.nowOn.volume = r.volume;
+    if (typeof r.mute === 'boolean') L.nowOn.muted = r.mute;
+    else if (typeof r.muted === 'boolean') L.nowOn.muted = r.muted;
   });
   me.subscribe('ssap://com.webos.applicationManager/getForegroundAppInfo', (err, r) => {
     if (!isCurrent() || err || !r) return;
-    nowOn.appId = r.appId || null;
+    L.nowOn.appId = r.appId || null;
   });
   me.subscribe('ssap://tv/getCurrentChannel', (err, r) => {
     if (!isCurrent()) return;
-    nowOn.channel = !err && r && r.channelNumber ? { number: r.channelNumber, name: r.channelName || '' } : null;
+    L.nowOn.channel = !err && r && r.channelNumber ? { number: r.channelNumber, name: r.channelName || '' } : null;
   });
 }
 
-function liveStatus() {
-  if (!state.connected) return null;
-  const onTv = nowOn.appId === 'com.webos.app.livetv';
+function liveStatus(L) {
+  if (!L || !L.state.connected) return null;
+  const onTv = L.nowOn.appId === 'com.webos.app.livetv';
   return {
-    volume: nowOn.volume, muted: nowOn.muted, appId: nowOn.appId, appTitle: appTitle(nowOn.appId),
-    channel: onTv ? nowOn.channel : null,
+    volume: L.nowOn.volume, muted: L.nowOn.muted, appId: L.nowOn.appId, appTitle: appTitle(L, L.nowOn.appId),
+    channel: onTv ? L.nowOn.channel : null,
   };
 }
 
@@ -269,10 +291,9 @@ function httpGetBuffer(url, ms = 4000) {
 }
 
 // ------------------------------------------------------- ligar / desligar
-// transition: null | { kind: 'on' | 'off' } enquanto o servidor confirma que a TV mudou de estado.
-let transition = null;
-let notice = null; // { text, ts }: aviso unico para o app mostrar
-const say = (text, action) => { notice = { text, ts: Date.now(), action: action || null }; };
+// L.transition: null | { kind: 'on' | 'off' } enquanto o servidor confirma que a TV mudou de estado (vale para quem usa essa TV).
+// L.notice: aviso unico para a pessoa que fez a acao.
+const say = (L, user, text, action) => { L.notice = { text, ts: Date.now(), action: action || null, by: user ? user.id : null }; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function probe(ip, ms = 800) { // a TV responde na porta 3000 enquanto esta ligada
@@ -284,44 +305,48 @@ function probe(ip, ms = 800) { // a TV responde na porta 3000 enquanto esta liga
   });
 }
 
-async function powerOff() {
-  if (transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
-  const t = cur();
+async function powerOff(c) {
+  const L = c.L;
+  if (!L) throw new Error('Nenhuma TV selecionada.');
+  if (L.transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
+  const t = c.t;
   const me = { kind: 'off' };
-  transition = me; // marca antes de qualquer await: chamadas simultaneas caem no aviso acima
-  try { await request('ssap://system/turnOff'); } catch (e) { if (transition === me) transition = null; throw e; }
+  L.transition = me; // marca antes de qualquer await: chamadas simultaneas caem no aviso acima
+  try { await request(L, 'ssap://system/turnOff'); } catch (e) { if (L.transition === me) L.transition = null; throw e; }
   (async () => { // 1s depois do clique, confere se a TV parou de responder
-    for (let i = 0; i < 9 && transition === me; i += 1) {
+    for (let i = 0; i < 9 && L.transition === me; i += 1) {
       await wait(1000);
-      if (transition !== me) return;
-      if (!(await probe(t.ip))) { state.connected = false; transition = null; return; }
+      if (L.transition !== me) return;
+      if (!(await probe(t.ip))) { L.state.connected = false; L.transition = null; return; }
     }
-    if (transition === me) { transition = null; say('A TV nao desligou. Tente de novo.'); }
+    if (L.transition === me) { L.transition = null; say(L, c.user, 'A TV nao desligou. Tente de novo.'); }
   })();
 }
 
-async function powerOn() {
-  if (transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
-  const t = cur();
+async function powerOn(c) {
+  const L = c.L;
+  if (!L) throw new Error('Nenhuma TV selecionada.');
+  if (L.transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
+  const t = c.t;
   const me = { kind: 'on' };
-  transition = me;
-  try { await wakeOnLan(t.mac); } catch (e) { if (transition === me) transition = null; throw e; }
+  L.transition = me;
+  try { await wakeOnLan(t.mac); } catch (e) { if (L.transition === me) L.transition = null; throw e; }
   (async () => { // espera a TV responder e forca uma conexao nova (ate ~40s)
     let lastForce = 0;
-    for (let i = 1; i <= 20 && transition === me; i += 1) {
+    for (let i = 1; i <= 20 && L.transition === me; i += 1) {
       await wait(2000);
-      if (transition !== me) return;
-      if (state.connected) { transition = null; return; }
+      if (L.transition !== me) return;
+      if (L.state.connected) { L.transition = null; return; }
       const up = await probe(t.ip, 1200);
-      if (transition !== me) return;
-      if (state.connected) { transition = null; return; }
-      if (up) { if (Date.now() - lastForce > 6000) { lastForce = Date.now(); connect(); } }
+      if (L.transition !== me) return;
+      if (L.state.connected) { L.transition = null; return; }
+      if (up) { if (Date.now() - lastForce > 6000) { lastForce = Date.now(); connect(L); } }
       else if (i % 4 === 0) wakeOnLan(t.mac).catch(() => {});
     }
-    if (transition !== me) return;
-    transition = null;
-    if (await probe(t.ip, 1500)) say('A TV ligou, mas o app nao conseguiu conectar.', 'reconnect');
-    else say('A TV nao ligou. Wake-on-LAN ativo na TV?');
+    if (L.transition !== me) return;
+    L.transition = null;
+    if (await probe(t.ip, 1500)) say(L, c.user, 'A TV ligou, mas o app nao conseguiu conectar.', 'reconnect');
+    else say(L, c.user, 'A TV nao ligou. Wake-on-LAN ativo na TV?');
   })();
 }
 
@@ -429,14 +454,17 @@ function discoverTvsOnce(ms = 3000) {
 
 // --------------------------------------------------------------------- rotas
 const routes = {
-  'GET /api/status': async () => {
-    const t = cur();
-    return { ...state, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false, transition: transition ? transition.kind : null, notice, live: liveStatus() };
+  'GET /api/status': async (b, q, c) => {
+    const t = c.t || {};
+    const L = c.L;
+    const st = L ? L.state : { connected: false, pairing: false, error: null };
+    const n = L && L.notice && (!L.notice.by || L.notice.by === c.user.id) ? { text: L.notice.text, ts: L.notice.ts, action: L.notice.action } : null;
+    return { ...st, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false, transition: L && L.transition ? L.transition.kind : null, notice: n, live: liveStatus(L) };
   },
-  'GET /api/tvs': async () => ({
-    tvs: store.tvs.map((t) => ({ id: t.id, name: t.name, ip: t.ip, paired: !!t.clientKey, active: t.id === store.active, connected: t.id === store.active && state.connected })),
+  'GET /api/tvs': async (b, q, c) => ({
+    tvs: store.tvs.map((t) => ({ id: t.id, name: t.name, ip: t.ip, paired: !!t.clientKey, active: t.id === c.tvId, connected: !!(links.get(t.id) && links.get(t.id).state.connected) })),
   }),
-  'POST /api/config': async (b) => {
+  'POST /api/config': async (b, q, c) => {
     const ip = String(b.ip || '').trim();
     if (!validIp(ip)) throw new Error('IP invalido.');
     const uuid = b.uuid ? String(b.uuid).slice(0, 80) : undefined;
@@ -446,18 +474,16 @@ const routes = {
     else { t = { id: uuid || ip, ip, uuid, name: 'TV LG', named: false }; store.tvs.push(t); }
     if (b.mac) t.mac = String(b.mac).trim();
     if (b.name && t.named === false) t.name = String(b.name).slice(0, 60);
-    store.active = t.id;
-    persist();
-    connect();
+    switchTo(c.user, t.id, true);
     return { ok: true };
   },
-  'POST /api/tvs/rename': async (b) => {
+  'POST /api/tvs/rename': async (b, q, c) => {
     const name = String(b.name || '').trim().slice(0, 60);
     if (!name) throw new Error('Nome vazio.');
     if (!patchTv(String(b.id), { name, named: true })) throw new Error('TV nao encontrada.');
     return { ok: true };
   },
-  'POST /api/tvs/edit': async (b) => {
+  'POST /api/tvs/edit': async (b, q, c) => {
     const t = store.tvs.find((x) => x.id === String(b.id));
     if (!t) throw new Error('TV nao encontrada.');
     if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 60); if (n) { t.name = n; t.named = true; } }
@@ -469,141 +495,144 @@ const routes = {
     }
     if (b.mac !== undefined) t.mac = String(b.mac).trim() || undefined;
     persist();
-    if (ipChanged && t.id === store.active) connect();
+    if (ipChanged && links.has(t.id)) connect(links.get(t.id));
     return { ok: true };
   },
-  'POST /api/tvs/connect': async (b) => {
+  'POST /api/tvs/connect': async (b, q, c) => {
     if (!store.tvs.some((x) => x.id === String(b.id))) throw new Error('TV nao encontrada.');
-    store.active = String(b.id); persist(); connect(); return { ok: true };
+    switchTo(c.user, String(b.id), true); return { ok: true };
   },
-  'POST /api/tvs/remove': async (b) => {
+  'POST /api/tvs/remove': async (b, q, c) => {
     const id = String(b.id);
     const i = store.tvs.findIndex((x) => x.id === id);
     if (i < 0) throw new Error('TV nao encontrada.');
     store.tvs.splice(i, 1);
-    if (store.active === id) { store.active = store.tvs[0] ? store.tvs[0].id : undefined; persist(); connect(); }
-    else persist();
+    if (store.active === id) store.active = undefined;
+    for (const u of allUsers()) { if (u.active === id) u.active = undefined; if (u.shortcuts) delete u.shortcuts[id]; }
+    dropLink(id); persist(); gcLinks();
+    const next = activeIdOf(c.user); if (next) getLink(next);
     return { ok: true };
   },
-  'POST /api/detect-mac': async () => {
-    const t = cur();
+  'POST /api/detect-mac': async (b, q, c) => {
+    const t = c.t || {};
     if (!t.ip) throw new Error('Configure o IP primeiro.');
     const mac = await detectMac(t.ip);
     patchTv(t.id, { mac });
     return { mac };
   },
-  'POST /api/discover': async () => ({ tvs: await discoverTvs() }),
+  'POST /api/discover': async (b, q, c) => ({ tvs: await discoverTvs() }),
   // Digitar na TV: funciona quando o teclado/campo de texto esta aberto na tela da TV.
-  'POST /api/text': async (b) => {
+  'POST /api/text': async (b, q, c) => {
     const base = 'ssap://com.webos.service.ime/';
     try {
-      if (b.action === 'delete') await request(base + 'deleteCharacters', { count: Math.min(Math.max(Number(b.count) || 1, 1), 50) });
-      else if (b.action === 'enter') await request(base + 'sendEnterKey');
+      if (b.action === 'delete') await request(c.L, base + 'deleteCharacters', { count: Math.min(Math.max(Number(b.count) || 1, 1), 50) });
+      else if (b.action === 'enter') await request(c.L, base + 'sendEnterKey');
       else {
         const text = String(b.text || '').slice(0, 200);
         if (!text) throw new Error('Digite um texto.');
-        await request(base + 'insertText', { text, replace: 0 });
+        await request(c.L, base + 'insertText', { text, replace: 0 });
       }
     } catch (e) {
       throw new Error(/no.*(input|keyboard)|not.*(active|ready)|denied|-1/i.test(String(e.message || e)) ? 'Abra um campo de texto na TV (ex.: busca) e tente de novo.' : (e.message || String(e)));
     }
     return { ok: true };
   },
-  'POST /api/voice': async (b) => {
+  'POST /api/voice': async (b, q, c) => {
     const cmd = parseCommand(String(b.text || '').slice(0, 200));
     if (!cmd) throw new Error('Nao entendi. Ex.: "volume 20", "mudo", "entrada HDMI 1", "ligar".');
     switch (cmd.type) {
       case 'power':
-        if (cmd.on) { await powerOn(); return { message: 'Ligando a TV...' }; }
-        await powerOff(); return { message: 'Desligando a TV...' };
+        if (cmd.on) { await powerOn(c); return { message: 'Ligando a TV...' }; }
+        await powerOff(c); return { message: 'Desligando a TV...' };
       case 'mute': {
-        const cur = await request('ssap://audio/getStatus');
-        await request('ssap://audio/setMute', { mute: !cur.mute });
-        return { message: cur.mute ? 'Som ativado' : 'Mudo' };
+        const cs = await request(c.L, 'ssap://audio/getStatus');
+        await request(c.L, 'ssap://audio/setMute', { mute: !cs.mute });
+        return { message: cs.mute ? 'Som ativado' : 'Mudo' };
       }
-      case 'volumeSet': await request('ssap://audio/setVolume', { volume: cmd.value }); return { message: 'Volume ' + cmd.value };
+      case 'volumeSet': await request(c.L, 'ssap://audio/setVolume', { volume: cmd.value }); return { message: 'Volume ' + cmd.value };
       case 'volumeStep':
-        for (let i = 0; i < cmd.steps; i += 1) await request(cmd.dir > 0 ? 'ssap://audio/volumeUp' : 'ssap://audio/volumeDown');
+        for (let i = 0; i < cmd.steps; i += 1) await request(c.L, cmd.dir > 0 ? 'ssap://audio/volumeUp' : 'ssap://audio/volumeDown');
         return { message: (cmd.dir > 0 ? 'Volume +' : 'Volume -') + cmd.steps };
-      case 'channel': await request(cmd.dir > 0 ? 'ssap://tv/channelUp' : 'ssap://tv/channelDown'); return { message: 'Canal ' + (cmd.dir > 0 ? '+' : '-') };
-      case 'key': await pressButton(cmd.name); return { message: cmd.name };
+      case 'channel': await request(c.L, cmd.dir > 0 ? 'ssap://tv/channelUp' : 'ssap://tv/channelDown'); return { message: 'Canal ' + (cmd.dir > 0 ? '+' : '-') };
+      case 'key': await pressButton(c.L, cmd.name); return { message: cmd.name };
       case 'input': {
-        const r = await request('ssap://tv/getExternalInputList');
+        const r = await request(c.L, 'ssap://tv/getExternalInputList');
         const devs = r.devices || [];
         const re = new RegExp('hdmi\\s*' + cmd.n + '(?!\\d)', 'i');
         const d = devs.find((x) => re.test(x.label || '') || re.test(x.id || '')) || devs.find((x) => String(x.id || '').endsWith(String(cmd.n)));
         if (!d) throw new Error('Entrada ' + cmd.n + ' nao encontrada.');
-        await request('ssap://tv/switchInput', { inputId: d.id });
+        await request(c.L, 'ssap://tv/switchInput', { inputId: d.id });
         return { message: 'Entrada ' + (d.label || d.id) };
       }
       default: throw new Error('Comando nao suportado.');
     }
   },
-  'POST /api/power/toggle': async () => {
-    if (state.connected) { await powerOff(); return { action: 'off' }; }
-    await powerOn(); return { action: 'on' };
+  'POST /api/power/toggle': async (b, q, c) => {
+    if (c.L && c.L.state.connected) { await powerOff(c); return { action: 'off' }; }
+    await powerOn(c); return { action: 'on' };
   },
-  'POST /api/reconnect': async () => { connect(); return { ok: true }; },
-  'POST /api/key': async (b) => {
+  'POST /api/reconnect': async (b, q, c) => { if (c.L) connect(c.L); return { ok: true }; },
+  'POST /api/key': async (b, q, c) => {
     const allowed = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'ENTER', 'BACK', 'HOME', 'EXIT', 'MENU', 'INFO', 'PLAY', 'PAUSE', 'RED', 'GREEN', 'YELLOW', 'BLUE'];
     if (!allowed.includes(b.name)) throw new Error('Botao invalido.');
-    await pressButton(b.name); return { ok: true };
+    await pressButton(c.L, b.name); return { ok: true };
   },
-  'POST /api/volume': async (b) => {
-    if (b.delta > 0) await request('ssap://audio/volumeUp');
-    else if (b.delta < 0) await request('ssap://audio/volumeDown');
-    else if (Number.isInteger(b.set) && b.set >= 0 && b.set <= 100) await request('ssap://audio/setVolume', { volume: b.set });
+  'POST /api/volume': async (b, q, c) => {
+    if (b.delta > 0) await request(c.L, 'ssap://audio/volumeUp');
+    else if (b.delta < 0) await request(c.L, 'ssap://audio/volumeDown');
+    else if (Number.isInteger(b.set) && b.set >= 0 && b.set <= 100) await request(c.L, 'ssap://audio/setVolume', { volume: b.set });
     else throw new Error('Volume invalido.');
     return { ok: true };
   },
-  'POST /api/mute': async () => {
-    const cur = await request('ssap://audio/getStatus');
-    await request('ssap://audio/setMute', { mute: !cur.mute });
-    return { mute: !cur.mute };
+  'POST /api/mute': async (b, q, c) => {
+    const cs = await request(c.L, 'ssap://audio/getStatus');
+    await request(c.L, 'ssap://audio/setMute', { mute: !cs.mute });
+    return { mute: !cs.mute };
   },
-  'POST /api/channel': async (b) => { await request(b.dir === 'down' ? 'ssap://tv/channelDown' : 'ssap://tv/channelUp'); return { ok: true }; },
-  'GET /api/inputs': async () => {
-    const r = await request('ssap://tv/getExternalInputList');
+  'POST /api/channel': async (b, q, c) => { await request(c.L, b.dir === 'down' ? 'ssap://tv/channelDown' : 'ssap://tv/channelUp'); return { ok: true }; },
+  'GET /api/inputs': async (b, q, c) => {
+    const r = await request(c.L, 'ssap://tv/getExternalInputList');
     return { inputs: (r.devices || []).map((d) => ({ id: d.id, label: d.label })) };
   },
-  'POST /api/input': async (b) => { await request('ssap://tv/switchInput', { inputId: String(b.id) }); return { ok: true }; },
-  'GET /api/icon': async (b, q) => {
+  'POST /api/input': async (b, q, c) => { await request(c.L, 'ssap://tv/switchInput', { inputId: String(b.id) }); return { ok: true }; },
+  'GET /api/icon': async (b, q, c) => {
     const id = String(q.get('id') || '');
-    if (!appIcons.size) await loadApps();
-    const a = appIcons.get(id);
+    if (!c.L) throw new Error('Nenhuma TV selecionada.');
+    if (!c.L.appIcons.size) await loadApps(c.L);
+    const a = c.L.appIcons.get(id);
     if (!a || !a.icon) throw new Error('Sem icone.');
     const u = new URL(a.icon);
-    if (u.hostname !== cur().ip) throw new Error('Icone invalido.');
+    if (u.hostname !== c.t.ip) throw new Error('Icone invalido.');
     return { __raw: await httpGetBuffer(a.icon) };
   },
-  'GET /api/apps': async () => {
-    const r = await request('ssap://com.webos.applicationManager/listLaunchPoints');
-    appIcons = new Map((r.launchPoints || []).map((a) => [a.id, { title: a.title, icon: a.largeIcon || a.mediumLargeIcon || a.icon || '' }]));
+  'GET /api/apps': async (b, q, c) => {
+    const r = await request(c.L, 'ssap://com.webos.applicationManager/listLaunchPoints');
+    c.L.appIcons = new Map((r.launchPoints || []).map((a) => [a.id, { title: a.title, icon: a.largeIcon || a.mediumLargeIcon || a.icon || '' }]));
     return { apps: (r.launchPoints || []).map((a) => ({ id: a.id, title: a.title })) };
   },
-  // Atalhos de apps: escolhidos pelo usuario, guardados por TV no config.json
-  'GET /api/shortcuts': async () => ({ shortcuts: cur().shortcuts || [] }),
-  'POST /api/shortcuts/add': async (b) => {
-    const t = cur();
-    if (!t.id) throw new Error('Nenhuma TV selecionada.');
+  // Atalhos de apps: por pessoa e por TV (user.shortcuts[idDaTV]), guardados no config.json
+  'GET /api/shortcuts': async (b, q, c) => ({ shortcuts: (c.user.shortcuts && c.user.shortcuts[c.tvId]) || [] }),
+  'POST /api/shortcuts/add': async (b, q, c) => {
+    if (!c.tvId) throw new Error('Nenhuma TV selecionada.');
     const id = String(b.id || '').slice(0, 100);
     const title = String(b.title || id).trim().slice(0, 60);
     if (!id) throw new Error('App invalido.');
-    t.shortcuts = t.shortcuts || [];
-    if (!t.shortcuts.some((x) => x.id === id)) t.shortcuts.push({ id, title });
-    if (t.shortcuts.length > 40) throw new Error('Limite de 40 atalhos.');
+    c.user.shortcuts = c.user.shortcuts || {};
+    const list = (c.user.shortcuts[c.tvId] = c.user.shortcuts[c.tvId] || []);
+    if (!list.some((x) => x.id === id)) list.push({ id, title });
+    if (list.length > 40) { list.pop(); throw new Error('Limite de 40 atalhos.'); }
     persist();
-    return { shortcuts: t.shortcuts };
+    return { shortcuts: list };
   },
-  'POST /api/shortcuts/remove': async (b) => {
-    const t = cur();
-    t.shortcuts = (t.shortcuts || []).filter((x) => x.id !== String(b.id));
+  'POST /api/shortcuts/remove': async (b, q, c) => {
+    c.user.shortcuts = c.user.shortcuts || {};
+    c.user.shortcuts[c.tvId] = (c.user.shortcuts[c.tvId] || []).filter((x) => x.id !== String(b.id));
     persist();
-    return { shortcuts: t.shortcuts };
+    return { shortcuts: c.user.shortcuts[c.tvId] };
   },
-  'POST /api/launch': async (b) => { await request('ssap://system.launcher/launch', { id: String(b.id) }); return { ok: true }; },
-  'POST /api/power/off': async () => { await powerOff(); return { ok: true }; },
-  'POST /api/power/on': async () => { await powerOn(); return { ok: true }; },
+  'POST /api/launch': async (b, q, c) => { await request(c.L, 'ssap://system.launcher/launch', { id: String(b.id) }); return { ok: true }; },
+  'POST /api/power/off': async (b, q, c) => { await powerOff(c); return { ok: true }; },
+  'POST /api/power/on': async (b, q, c) => { await powerOn(c); return { ok: true }; },
 };
 
 // ------------------------------------------------------------------- servidor
@@ -627,7 +656,7 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: auth === 'locked' ? 'Muitas tentativas. Aguarde 1 minuto.' : 'PIN invalido.', auth: auth === 'bad' }));
     }
     try {
-      const out = await handler(await readBody(req), url.searchParams);
+      const out = await handler(await readBody(req), url.searchParams, ctxOf(req.user));
       if (out && out.__raw) {
         res.writeHead(200, { 'Content-Type': out.__raw.type, 'Cache-Control': 'private, max-age=86400' });
         return res.end(out.__raw.buf);
@@ -656,20 +685,24 @@ http.createServer(async (req, res) => {
 });
 
 // Vigia: se a TV responde na rede mas a conexao ficou presa (socket velho depois de ligar/desligar),
-// abre uma conexao nova. Cobre tambem a TV ligada pelo controle fisico.
-let watching = false;
-let misses = 0;
-setInterval(async () => {
-  const t = cur();
-  if (watching || !t.ip || !tv || state.pairing || (transition && transition.kind === 'off')) return;
-  watching = true;
-  try {
-    const up = await probe(t.ip, 1500);
-    if (state.connected) { // marcada como conectada, mas a TV sumiu (ex.: desligada pelo controle fisico)
-      misses = up ? 0 : misses + 1;
-      if (misses >= 2) { state.connected = false; misses = 0; }
-    } else if (up && !state.pairing) connect();
-  } finally { watching = false; }
+// abre uma conexao nova. Cobre tambem a TV ligada pelo controle fisico. Uma checagem por TV com conexao aberta.
+const watching = new Set();
+setInterval(() => {
+  for (const L of links.values()) {
+    const t = tvRec(L.id);
+    if (watching.has(L.id) || !t || !t.ip || !L.tv || L.state.pairing || (L.transition && L.transition.kind === 'off')) continue;
+    watching.add(L.id);
+    (async () => {
+      try {
+        const up = await probe(t.ip, 1500);
+        if (L.state.connected) { // marcada como conectada, mas a TV sumiu (ex.: desligada pelo controle fisico)
+          L.misses = up ? 0 : L.misses + 1;
+          if (L.misses >= 2) { L.state.connected = false; L.misses = 0; }
+        } else if (up && !L.state.pairing) connect(L);
+      } finally { watching.delete(L.id); }
+    })();
+  }
 }, 8000);
 
-connect();
+// abre a conexao da TV ativa de cada pessoa
+for (const u of allUsers()) { const id = activeIdOf(u); if (id) getLink(id); }

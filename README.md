@@ -6,7 +6,7 @@ Comando por texto/voz: no campo "Comando" digite ou dite (microfone do teclado d
 
 Digitar na TV: no mesmo campo, troque o modo para "Digitar na TV" e envie texto para o campo de texto aberto na TV (busca, login), com botões Apagar e Enter.
 
-Atalhos de apps: no cartão "Apps", use "+ Adicionar" para escolher apps instalados na TV (YouTube, Netflix etc.) e "Editar" para remover. Os atalhos ficam salvos por TV.
+Atalhos de apps: no cartão "Apps", use "+ Adicionar" para escolher apps instalados na TV (YouTube, Netflix etc.) e "Editar" para remover. Os atalhos ficam salvos por TV. Cada pessoa tem a sua TV ativa e os seus atalhos (por TV): trocar de TV ou editar atalhos de uma pessoa não muda nada para as outras. A lista de TVs (nomes, IPs, pareamento) é compartilhada.
 
 Pausar/reproduzir: segure o botão OK por meio segundo. Um anel se completa, o OK vira o ícone de pausa ou play e o comando é enviado; um toque curto continua sendo OK. Também funciona no campo Comando ("pausar", "play").
 
@@ -42,6 +42,8 @@ O servidor precisa ficar na mesma rede da TV (SSAP, Wake-on-LAN), então roda nu
 3. Mantenha o servidor como serviço (reinicia sozinho), por exemplo com NSSM ou o Agendador de Tarefas.
 4. Faça backup do `config.json` e do `config.json.bak` (contêm a chave de pareamento da TV e os hashes dos PINs).
 5. Não aponte o túnel para a porta do painel (8790).
+
+Atalho "Controle LG" no menu Iniciar (liga o servidor, mostra o ícone na bandeja e abre o painel); o ícone da bandeja abre o painel e liga/para o servidor. Instalação: `powershell -ExecutionPolicy Bypass -File deploy/instalar.ps1`.
 
 Pendente para o futuro: **Cloudflare Access** na frente do domínio (login por e-mail dos familiares, gratuito) como segunda camada antes mesmo de a página do app abrir. Ainda não está ativo.
 

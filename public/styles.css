@@ -194,3 +194,7 @@ input:focus { box-shadow: 0 0 0 1px #7dd3fcaa, 0 0 14px #7dd3fc2a; }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+
+.swap { display: grid; gap: 8px; margin-top: 6px; }
+.swap .muted, .tvhint { text-align: center; line-height: 1.35; }
+.tvhint { margin-bottom: 10px; }

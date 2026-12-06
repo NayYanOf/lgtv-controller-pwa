@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Controle LG · PINs</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <style>
   :root { --bg:#0b0d10; --panel:#14171c; --panel2:#1a1e24; --txt:#e8edf3; --mut:#8693a3; --acc:#7dd3fc; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; }
   * { box-sizing: border-box; }
@@ -64,6 +65,12 @@
     <button id="btnUnlock">Liberar todos os bloqueios</button>
   </div>
 
+  <div class="card">
+    <h2>Servidor</h2>
+    <p class="muted" style="margin-bottom:10px">Parar desliga o app para todos (inclusive pelo domínio). Para ligar de novo use o ícone da bandeja do Windows ou o atalho "Controle LG" no menu Iniciar.</p>
+    <button id="btnStop" class="del">Parar servidor</button>
+  </div>
+
   <div class="card note">
     <h2>Anotações para o futuro</h2>
     <p class="muted"><strong style="color:var(--txt)">Cloudflare Access:</strong> hoje o acesso de fora é protegido só pelo PIN de cada pessoa. Uma segunda camada gratuita é colocar o Cloudflare Access na frente do domínio (login por e-mail dos familiares) antes mesmo de a página do app abrir. Não está ativo; implementar quando o app ficar público na internet.</p>
@@ -114,6 +121,11 @@ $('#btnAdd').onclick = () => { const n = $('#name').value; run(async () => { con
 $('#name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btnAdd').click(); });
 $('#btnMax').onclick = () => run(() => api('/settings', { maxUsers: Number($('#max').value) }), 'Limite salvo.');
 $('#btnUnlock').onclick = () => run(() => api('/unlock', {}).then(() => ({})), 'Bloqueios liberados.');
+$('#btnStop').onclick = async () => {
+  if (!confirm('Parar o servidor? O app deixa de funcionar para todos até você ligar de novo.')) return;
+  try { await api('/stop', {}); } catch {}
+  document.body.innerHTML = '<main><h1>Servidor parado</h1><p class="muted">Para ligar de novo use o ícone da bandeja do Windows ou o atalho "Controle LG" no menu Iniciar. Pode fechar esta página.</p></main>';
+};
 $('#btnHide').onclick = () => { $('#pinbox').hidden = true; $('#pinval').textContent = ''; };
 $('#btnCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#pinval').textContent); msg('PIN copiado.', 'ok'); } catch { msg('Selecione o PIN e copie manualmente.', 'err'); } };
 run(() => api('/users'), '');

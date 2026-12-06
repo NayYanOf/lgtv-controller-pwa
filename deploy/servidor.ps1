@@ -8,3 +8,4 @@ $node = (Get-Command node -ErrorAction Stop).Source
 $env:TRUST_PROXY = '1'
 Set-Location $root
 & cmd.exe /c "`"$node`" server.js >> `"$log`" 2>&1"
+exit $LASTEXITCODE

@@ -292,6 +292,7 @@ function openConfig(startTab = 'conn') {
         btn('Adicionar manualmente', { icon: 'plus', cls: 'btn bigbtn', onclick: () => { st.view = 'form'; st.editing = null; st.autoscan = false; render(); } })));
       return;
     }
+    sh.body.appendChild(h('p', { class: 'muted tvhint', text: 'Para trocar de TV, abra as conexões e toque em Reconectar na TV que deseja usar.' }));
     r.tvs.forEach((t) => {
       const status = t.connected ? 'Conectada' : t.active ? (t.paired ? 'Ativa · desconectada' : 'Ativa · aguardando pareamento') : 'Salva';
       sh.body.appendChild(h('div', { class: 'tvrow' + (t.active ? ' active' : '') },
@@ -446,21 +447,21 @@ function openNow() {
     if (next === sig) return;
     sig = next;
     sh.body.innerHTML = '';
+    const swap = () => h('div', { class: 'swap' },
+      btn('Trocar de TV', { icon: 'tv', cls: 'btn bigbtn', onclick: () => openConfig('conn') }),
+      h('p', { class: 'muted', text: 'Para trocar de TV, abra as conexões e toque em Reconectar na TV que deseja usar.' }));
     if (!s || !s.connected || !s.live) {
-      sh.body.appendChild(h('div', { class: 'empty' }, ic('tv', 'big'), h('p', { class: 'muted', text: s && s.transition ? 'A TV está mudando de estado...' : 'A TV não está conectada.' })));
+      sh.body.appendChild(h('div', { class: 'empty' }, ic('tv', 'big'), h('p', { class: 'muted', text: s && s.transition ? 'A TV está mudando de estado...' : 'A TV não está conectada.' }), swap()));
       return;
     }
     const L = s.live;
     const iconBox = h('div', { class: 'nowicon' }, ic('tv'));
     if (L.appId) iconInto(iconBox, L.appId, L.appTitle || '');
-    const vol = typeof L.volume === 'number' ? L.volume : null;
     sh.body.appendChild(h('div', { class: 'now' },
       h('div', { class: 'nowapp' }, iconBox, h('div', {}, h('strong', { text: L.appTitle || 'Sem aplicativo' }), h('span', { class: 'muted', text: 'Em exibição agora' }))),
-      h('div', { class: 'nowrow' },
-        h('div', { class: 'lab' }, h('span', { text: L.muted ? 'Volume (mudo)' : 'Volume' }), h('span', { class: 'val', text: vol === null ? '\u2013' : String(vol) })),
-        h('div', { class: 'vbar' + (L.muted ? ' muted' : '') }, h('i', { style: 'width:' + (vol === null ? 0 : Math.min(vol, 100)) + '%' }))),
       L.channel ? h('div', { class: 'nowrow' }, h('div', { class: 'lab' }, h('span', { text: 'Canal' }), h('span', { class: 'val', text: L.channel.number + (L.channel.name ? ' \u00b7 ' + L.channel.name : '') }))) : null,
-      h('p', { class: 'muted', text: (s.name || 'TV') + ' \u00b7 ' + (s.ip || '') })));
+      h('p', { class: 'muted', text: (s.name || 'TV') + ' \u00b7 ' + (s.ip || '') }),
+      swap()));
   };
   onStatus = draw;
   draw();
