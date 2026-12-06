@@ -1,6 +1,6 @@
 // Icone na bandeja do Windows (compilado por instalar.ps1 em LGTV-Tray.exe; C# 5, compativel com o csc do Windows PowerShell).
 // Menu: estado do servidor, abrir painel de PINs, ligar/parar o servidor, fechar o icone. Duplo clique abre o painel.
-// Argumentos de teste (sem interface): --status | --start | --stop
+// Argumentos: --open (atalho do menu Iniciar: liga o servidor, abre o painel e garante o icone) | --start | --stop
 using System;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,6 +17,7 @@ static class Tray
     const string PanelUrl = "http://127.0.0.1:8790";
     static NotifyIcon ni;
     static ToolStripMenuItem status, toggle;
+    static bool? lastUp;
     static string logFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "lgtv-controller", "tray.log");
 
     static void Log(string m)
@@ -56,6 +57,7 @@ static class Tray
         try
         {
             WebClient w = new WebClient();
+            w.Proxy = null; // sem deteccao automatica de proxy (atrasava a chamada)
             string html = w.DownloadString(PanelUrl + "/");
             Match m = Regex.Match(html, "TOKEN = '([0-9a-f]+)'");
             if (m.Success)
@@ -70,19 +72,21 @@ static class Tray
         if (IsUp()) Run("schtasks.exe", "/end /tn \"" + Task + "\"");
     }
 
-    static void OpenPanel()
+    static void OpenPanelNow()
     {
-        ThreadPool.QueueUserWorkItem(delegate
+        try
         {
-            try
+            if (!IsUp())
             {
                 StartServer();
                 for (int i = 0; i < 24 && !IsUp(); i++) Thread.Sleep(500);
-                Process.Start(new ProcessStartInfo(PanelUrl) { UseShellExecute = true });
             }
-            catch (Exception e) { Log("OpenPanel: " + e.Message); }
-        });
+            Process.Start(new ProcessStartInfo(PanelUrl) { UseShellExecute = true });
+        }
+        catch (Exception e) { Log("OpenPanel: " + e.Message); }
     }
+
+    static void OpenPanel() { ThreadPool.QueueUserWorkItem(delegate { OpenPanelNow(); }); }
 
     static void Refresh()
     {
@@ -91,6 +95,8 @@ static class Tray
             bool up = IsUp();
             try
             {
+                if (lastUp.HasValue && lastUp.Value == up) return;
+                lastUp = up;
                 ni.ContextMenuStrip.BeginInvoke((MethodInvoker)delegate
                 {
                     status.Text = up ? "Servidor rodando" : "Servidor parado";
@@ -111,9 +117,12 @@ static class Tray
             if (args[0] == "--start") { StartServer(); return 0; }
             if (args[0] == "--stop") { StopServer(); return 0; }
         }
+        bool openNow = args.Length > 0 && args[0] == "--open";
         bool created;
         Mutex mutex = new Mutex(true, "Local\\LGTVControllerTrayExe", out created);
-        if (!created) return 0;
+        if (!created) { if (openNow) OpenPanelNow(); return 0; } // icone ja esta na bandeja: so abre o painel
+        try { Process.GetCurrentProcess().PriorityClass = ProcessPriorityClass.Normal; } catch { }
+        if (openNow) OpenPanel();
         Application.EnableVisualStyles();
         Application.ThreadException += delegate(object s, ThreadExceptionEventArgs e) { Log("UI: " + e.Exception); };
 

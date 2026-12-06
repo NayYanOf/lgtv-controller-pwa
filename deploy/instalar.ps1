@@ -5,19 +5,20 @@ $user = "$env:USERDOMAIN\$env:USERNAME"
 $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
 $srvSettings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 $a1 = New-ScheduledTaskAction -Execute $ps -Argument "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$deploy\servidor.ps1`""
+$srvSettings.Priority = 4 # normal (o padrao das tarefas e abaixo do normal e deixava tudo lento)
 Register-ScheduledTask -TaskName 'LGTV Controller' -Action $a1 -Trigger $trigger -Settings $srvSettings -Description 'Servidor do controle remoto LG (atras do Cloudflare Tunnel)' -Force | Out-Null
 # icone da bandeja: pequeno programa nativo (C#) compilado aqui, sem depender do PowerShell
 $exe = Join-Path $deploy 'LGTV-Tray.exe'
-Get-CimInstance Win32_Process -Filter "Name='LGTV-Tray.exe'" -ErrorAction SilentlyContinue | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-Start-Sleep -Milliseconds 500
+Get-Process LGTV-Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
 Add-Type -TypeDefinition (Get-Content (Join-Path $deploy 'tray.cs') -Raw -Encoding UTF8) -ReferencedAssemblies System.Windows.Forms, System.Drawing -OutputAssembly $exe -OutputType WindowsApplication
 $a2 = New-ScheduledTaskAction -Execute $exe
 Register-ScheduledTask -TaskName 'LGTV Tray' -Action $a2 -Trigger $trigger -Settings $srvSettings -Description 'Icone da bandeja do Controle LG' -Force | Out-Null
 $sh = New-Object -ComObject WScript.Shell
 $lnk = Join-Path ([Environment]::GetFolderPath('Programs')) 'Controle LG.lnk'
 $l = $sh.CreateShortcut($lnk)
-$l.TargetPath = $ps
-$l.Arguments = "-NoProfile -WindowStyle Hidden -ExecutionPolicy Bypass -File `"$deploy\abrir.ps1`""
+$l.TargetPath = $exe
+$l.Arguments = '--open'
 $l.WorkingDirectory = $deploy
 $l.IconLocation = (Join-Path $deploy 'icone.ico')
 $l.Description = 'Liga o servidor, mostra o icone na bandeja e abre o painel de PINs'
