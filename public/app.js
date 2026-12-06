@@ -152,6 +152,37 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
   } else b.addEventListener('click', fire);
 });
 
+// ---------------------------------------------------------------- OK: toque curto = OK, segurar = pausar/reproduzir
+(() => {
+  const okb = $('#okBtn'); const icon = $('#okIcon use');
+  const HOLD_MS = 550;
+  let timer = null; let fired = false; let startedAt = 0; let next = 'PAUSE'; let revert = null;
+  const reset = () => { clearTimeout(timer); timer = null; okb.classList.remove('holding'); };
+  okb.addEventListener('pointerdown', (e) => {
+    if (e.button > 0) return;
+    fired = false; startedAt = Date.now();
+    clearTimeout(revert); okb.classList.remove('morph');
+    okb.classList.add('holding');
+    timer = setTimeout(async () => {
+      fired = true; reset();
+      const key = next; next = key === 'PAUSE' ? 'PLAY' : 'PAUSE';
+      icon.setAttribute('href', '#i-' + (key === 'PAUSE' ? 'pause' : 'play'));
+      okb.classList.add('morph'); buzz([20, 40, 20]);
+      const r = await act('/api/key', { name: key });
+      if (r) toast(key === 'PAUSE' ? 'Pausar' : 'Reproduzir');
+      revert = setTimeout(() => okb.classList.remove('morph'), 1400);
+    }, HOLD_MS);
+  });
+  okb.addEventListener('pointerup', () => {
+    const wasShort = !fired && timer !== null;
+    reset();
+    if (wasShort) act('/api/key', { name: 'ENTER' });
+  });
+  ['pointerleave', 'pointercancel'].forEach((ev) => okb.addEventListener(ev, reset));
+  okb.addEventListener('contextmenu', (e) => e.preventDefault());
+  okb.addEventListener('click', (e) => { if (e.detail === 0) act('/api/key', { name: 'ENTER' }); }); // teclado/leitor de tela
+})();
+
 // ---------------------------------------------------------------- estado
 let lastNotice = null;
 let askedName = null;

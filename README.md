@@ -8,6 +8,8 @@ Digitar na TV: no mesmo campo, troque o modo para "Digitar na TV" e envie texto 
 
 Atalhos de apps: no cartão "Apps", use "+ Adicionar" para escolher apps instalados na TV (YouTube, Netflix etc.) e "Editar" para remover. Os atalhos ficam salvos por TV.
 
+Pausar/reproduzir: segure o botão OK por meio segundo. Um anel se completa, o OK vira o ícone de pausa ou play e o comando é enviado; um toque curto continua sendo OK. Também funciona no campo Comando ("pausar", "play").
+
 Funções: setas, OK, Voltar, Home, Menu, Sair; volume (repete ao segurar) e mudo; canal +/-; troca de entrada; ligar (Wake-on-LAN) e desligar.
 
 ## Uso

@@ -391,7 +391,7 @@ const routes = {
   },
   'POST /api/reconnect': async () => { connect(); return { ok: true }; },
   'POST /api/key': async (b) => {
-    const allowed = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'ENTER', 'BACK', 'HOME', 'EXIT', 'MENU', 'INFO', 'RED', 'GREEN', 'YELLOW', 'BLUE'];
+    const allowed = ['UP', 'DOWN', 'LEFT', 'RIGHT', 'ENTER', 'BACK', 'HOME', 'EXIT', 'MENU', 'INFO', 'PLAY', 'PAUSE', 'RED', 'GREEN', 'YELLOW', 'BLUE'];
     if (!allowed.includes(b.name)) throw new Error('Botao invalido.');
     await pressButton(b.name); return { ok: true };
   },

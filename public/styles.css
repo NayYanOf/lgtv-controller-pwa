@@ -74,6 +74,17 @@ button:disabled { opacity: .5; cursor: default; }
   background: radial-gradient(circle at 40% 30%, #2a3039 0%, #1d2127 70%);
   box-shadow: 0 8px 18px -8px #000a, 0 1px 0 #ffffff12 inset, 0 0 0 1px #ffffff08, 0 0 0 4px #7dd3fc14, 0 0 22px #7dd3fc14;
 }
+.okwrap { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.okbtn { position: relative; }
+.okbtn .okicon { display: none; width: 46px; height: 46px; }
+.okbtn.morph .oklabel { display: none; }
+.okbtn.morph .okicon { display: block; }
+.okring { position: absolute; inset: -6px; width: calc(100% + 12px); height: calc(100% + 12px); transform: rotate(-90deg); pointer-events: none; fill: none; stroke: var(--acc); stroke-width: 3; stroke-linecap: round; stroke-dasharray: 100; stroke-dashoffset: 100; opacity: 0; filter: drop-shadow(0 0 5px var(--glow)); }
+.okbtn.holding .okring { opacity: 1; animation: okfill .55s linear forwards; }
+@keyframes okfill { to { stroke-dashoffset: 0; } }
+.okbtn.morph { box-shadow: 0 1px 4px #0007 inset, 0 0 0 1px #7dd3fcaa, 0 0 0 5px #7dd3fc22, 0 0 30px var(--glow); }
+.okhint { display: flex; align-items: center; gap: 3px; font-size: 11.5px; color: var(--mut); letter-spacing: .02em; }
+.okhint .ic { width: 11px; height: 11px; opacity: .8; }
 .okbtn:active, .okbtn.pulse { box-shadow: 0 1px 4px #0007 inset, 0 0 0 1px #7dd3fcaa, 0 0 0 5px #7dd3fc22, 0 0 30px var(--glow); transform: scale(.97); }
 
 .padwrap { display: flex; justify-content: center; margin-bottom: 24px; }

@@ -8,6 +8,8 @@ const WORDS = {
 };
 
 const KEYS = [
+  [/\b(pausar|pausa|pause)\b/, 'PAUSE'],
+  [/\b(play|reproduzir|continuar|retomar)\b/, 'PLAY'],
   [/\b(home|inicio|tela inicial)\b/, 'HOME'],
   [/\b(voltar|volta|retornar)\b/, 'BACK'],
   [/\b(menu)\b/, 'MENU'],

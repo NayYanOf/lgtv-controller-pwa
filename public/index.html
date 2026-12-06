@@ -34,6 +34,8 @@
     <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></symbol>
     <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></symbol>
     <symbol id="i-enter" viewBox="0 0 24 24"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><polygon points="7 4 20 12 7 20 7 4" fill="currentColor"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
     <symbol id="i-radar" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
   </defs>
@@ -62,7 +64,14 @@
       </div>
     </div>
 
-    <button class="okbtn btn" type="button" aria-label="OK" data-api="/api/key" data-body='{"name":"ENTER"}'>OK</button>
+    <div class="okwrap">
+      <button id="okBtn" class="okbtn btn" type="button" aria-label="OK. Segure para pausar ou reproduzir">
+        <svg class="okring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="47" pathLength="100"/></svg>
+        <span class="oklabel">OK</span>
+        <svg class="ic okicon" id="okIcon" aria-hidden="true"><use href="#i-pause"/></svg>
+      </button>
+      <div class="okhint" aria-hidden="true">Segure <svg class="ic"><use href="#i-play"/></svg><svg class="ic"><use href="#i-pause"/></svg></div>
+    </div>
 
     <div class="col">
       <button id="btnInput" class="btn round" type="button" aria-label="Escolher entrada"><svg class="ic"><use href="#i-input"/></svg></button>
