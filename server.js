@@ -121,7 +121,7 @@ function pressButton(name) {
 // transition: null | { kind: 'on' | 'off' } enquanto o servidor confirma que a TV mudou de estado.
 let transition = null;
 let notice = null; // { text, ts }: aviso unico para o app mostrar
-const say = (text) => { notice = { text, ts: Date.now() }; };
+const say = (text, action) => { notice = { text, ts: Date.now(), action: action || null }; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function probe(ip, ms = 800) { // a TV responde na porta 3000 enquanto esta ligada
@@ -155,14 +155,22 @@ async function powerOn() {
   await wakeOnLan(t.mac);
   const me = { kind: 'on' };
   transition = me;
-  (async () => { // reenvia o pacote e espera a TV conectar (ate 60s)
-    for (let i = 1; i <= 30 && transition === me; i += 1) {
+  (async () => { // espera a TV responder e forca uma conexao nova (ate ~40s)
+    let lastForce = 0;
+    for (let i = 1; i <= 20 && transition === me; i += 1) {
       await wait(2000);
       if (transition !== me) return;
       if (state.connected) { transition = null; return; }
-      if (i % 5 === 0) wakeOnLan(t.mac).catch(() => {});
+      const up = await probe(t.ip, 1200);
+      if (transition !== me) return;
+      if (state.connected) { transition = null; return; }
+      if (up) { if (Date.now() - lastForce > 6000) { lastForce = Date.now(); connect(); } }
+      else if (i % 4 === 0) wakeOnLan(t.mac).catch(() => {});
     }
-    if (transition === me) { transition = null; say('A TV nao ligou. Wake-on-LAN ativo na TV?'); }
+    if (transition !== me) return;
+    transition = null;
+    if (await probe(t.ip, 1500)) say('A TV ligou, mas o app nao conseguiu conectar.', 'reconnect');
+    else say('A TV nao ligou. Wake-on-LAN ativo na TV?');
   })();
 }
 
@@ -443,7 +451,7 @@ let watching = false;
 let misses = 0;
 setInterval(async () => {
   const t = cur();
-  if (watching || !t.ip || !tv || state.pairing || transition) return;
+  if (watching || !t.ip || !tv || state.pairing || (transition && transition.kind === 'off')) return;
   watching = true;
   try {
     const up = await probe(t.ip, 1500);

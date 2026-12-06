@@ -25,6 +25,10 @@
   .dpad button { min-height:64px; font-size:22px; }
   .dpad .ok { background:var(--acc); font-size:16px; font-weight:600; }
   .card { background:var(--card); border-radius:16px; padding:12px; margin-top:14px; }
+  .modal { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; padding:20px; z-index:50; }
+  .modal.hidden { display:none; }
+  .modal .box { background:var(--card); border-radius:18px; padding:18px; max-width:340px; width:100%; }
+  .modal h3 { margin:0 0 8px; font-size:17px; } .modal p { margin:0; color:var(--mut); font-size:14px; line-height:1.4; }
   .muted { color:var(--mut); font-size:13px; margin:0; }
   .tvrow { background:#0003; border-radius:12px; padding:10px; }
   .tvhead { display:flex; align-items:center; gap:10px; }
@@ -101,6 +105,16 @@
   </div>
 </main>
 <div class="toast" id="toast"></div>
+<div class="modal hidden" id="modal" role="dialog" aria-modal="true">
+  <div class="box">
+    <h3 id="mTitle">Conexão pendente</h3>
+    <p id="mText"></p>
+    <div class="row r2" style="margin:14px 0 0">
+      <button id="mClose" type="button">Fechar</button>
+      <button id="mReconnect" type="button" class="ok" style="background:var(--acc)">Reconectar</button>
+    </div>
+  </div>
+</div>
 
 <script>
 const $ = (s) => document.querySelector(s);
@@ -163,6 +177,15 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
 let loadedInputs = false;
 let autoScanned = false;
 let lastNotice = null;
+function showModal(text) {
+  $('#mText').textContent = text + ' Toque em Reconectar para tentar de novo.';
+  $('#modal').classList.remove('hidden');
+}
+$('#mClose').addEventListener('click', () => $('#modal').classList.add('hidden'));
+$('#mReconnect').addEventListener('click', async () => {
+  const r = await act('/api/reconnect');
+  if (r) { toast('Reconectando...'); $('#modal').classList.add('hidden'); }
+});
 let fastUntil = 0;
 let askedName = null;
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -205,7 +228,10 @@ async function refresh() {
     pw.disabled = !!s.transition;
     pw.textContent = s.transition === 'off' ? 'Desligando...' : s.transition === 'on' ? 'Ligando...' : s.connected ? 'Desligar' : 'Ligar';
     pw.className = s.transition === 'on' || (!s.transition && !s.connected) ? 'pwr-on' : 'pwr-off';
-    if (s.notice && s.notice.ts !== lastNotice) { if (lastNotice !== null) toast(s.notice.text); lastNotice = s.notice.ts; }
+    if (s.notice && s.notice.ts !== lastNotice) {
+      if (lastNotice !== null) { if (s.notice.action === 'reconnect') showModal(s.notice.text); else toast(s.notice.text); }
+      lastNotice = s.notice.ts;
+    }
     else if (!s.notice && lastNotice === null) lastNotice = 0;
     $('#stxt').textContent = (s.name && s.connected ? s.name + ' · ' : '') + $('#stxt').textContent;
     if (s.connected && s.needsName && askedName !== s.id) {
