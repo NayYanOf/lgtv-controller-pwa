@@ -2,6 +2,8 @@
 
 Controle remoto web (PWA) para TVs LG webOS. Um pequeno servidor Node.js roda num PC da mesma rede Wi-Fi e serve um app instalável no celular (Android e iPhone) que controla a TV via protocolo SSAP.
 
+Comando por texto/voz: no campo "Comando" digite ou dite (microfone do teclado do celular) frases como `volume 20`, `aumentar volume 5`, `mudo`, `entrada HDMI 1`, `próximo canal`, `voltar`, `ligar`, `desligar`.
+
 Funções: setas, OK, Voltar, Home, Menu, Sair; volume (repete ao segurar) e mudo; canal +/-; troca de entrada; ligar (Wake-on-LAN) e desligar.
 
 ## Uso

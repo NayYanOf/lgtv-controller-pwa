@@ -64,6 +64,15 @@
     <button data-api="/api/channel" data-body='{"dir":"up"}'>Canal +</button>
   </div>
 
+  <form class="card" id="voiceForm">
+    <h2>Comando</h2>
+    <div class="row" style="grid-template-columns:1fr auto;margin:0">
+      <input id="voiceTxt" autocomplete="off" placeholder="Digite ou dite: volume 20, mudo, HDMI 1">
+      <button type="submit" style="padding:0 16px">Enviar</button>
+    </div>
+    <p style="color:var(--mut);font-size:13px;margin:6px 0 0">Para ditar, use o microfone do teclado do celular.</p>
+  </form>
+
   <div class="card">
     <h2>Entrada</h2>
     <select id="inputs"><option value="">Carregar entradas...</option></select>
@@ -159,6 +168,13 @@ async function scan() {
   });
 }
 $('#scan').addEventListener('click', scan);
+$('#voiceForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const text = $('#voiceTxt').value.trim();
+  if (!text) return;
+  const r = await act('/api/voice', { text });
+  if (r) { toast(r.message); $('#voiceTxt').value = ''; }
+});
 $('#cfgBtn').addEventListener('click', () => $('#cfg').classList.toggle('hidden'));
 $('#saveCfg').addEventListener('click', async () => { const r = await act('/api/config', { ip: $('#ip').value, mac: $('#mac').value }); if (r) toast('Conectando...'); });
 $('#detectMac').addEventListener('click', async () => { const r = await act('/api/detect-mac'); if (r) { $('#mac').value = r.mac; toast('MAC: ' + r.mac); } });

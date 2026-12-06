@@ -7,6 +7,7 @@ const path = require('path');
 const dgram = require('dgram');
 const { execFile } = require('child_process');
 const lgtv2 = require('lgtv2');
+const { parseCommand } = require('./voice');
 
 const PORT = Number(process.env.PORT) || 8787;
 const CONFIG_PATH = path.join(__dirname, 'config.json'); // ip, mac, clientKey (fica fora do git)
@@ -215,6 +216,36 @@ const routes = {
     return { mac };
   },
   'GET /api/discover': async () => ({ tvs: await discoverTvs() }),
+  'POST /api/voice': async (b) => {
+    const cmd = parseCommand(String(b.text || '').slice(0, 200));
+    if (!cmd) throw new Error('Nao entendi. Ex.: "volume 20", "mudo", "entrada HDMI 1", "ligar".');
+    switch (cmd.type) {
+      case 'power':
+        if (cmd.on) { await wakeOnLan(config.mac); return { message: 'Ligando a TV...' }; }
+        await request('ssap://system/turnOff'); return { message: 'Desligando a TV...' };
+      case 'mute': {
+        const cur = await request('ssap://audio/getStatus');
+        await request('ssap://audio/setMute', { mute: !cur.mute });
+        return { message: cur.mute ? 'Som ativado' : 'Mudo' };
+      }
+      case 'volumeSet': await request('ssap://audio/setVolume', { volume: cmd.value }); return { message: 'Volume ' + cmd.value };
+      case 'volumeStep':
+        for (let i = 0; i < cmd.steps; i += 1) await request(cmd.dir > 0 ? 'ssap://audio/volumeUp' : 'ssap://audio/volumeDown');
+        return { message: (cmd.dir > 0 ? 'Volume +' : 'Volume -') + cmd.steps };
+      case 'channel': await request(cmd.dir > 0 ? 'ssap://tv/channelUp' : 'ssap://tv/channelDown'); return { message: 'Canal ' + (cmd.dir > 0 ? '+' : '-') };
+      case 'key': await pressButton(cmd.name); return { message: cmd.name };
+      case 'input': {
+        const r = await request('ssap://tv/getExternalInputList');
+        const devs = r.devices || [];
+        const re = new RegExp('hdmi\\s*' + cmd.n + '(?!\\d)', 'i');
+        const d = devs.find((x) => re.test(x.label || '') || re.test(x.id || '')) || devs.find((x) => String(x.id || '').endsWith(String(cmd.n)));
+        if (!d) throw new Error('Entrada ' + cmd.n + ' nao encontrada.');
+        await request('ssap://tv/switchInput', { inputId: d.id });
+        return { message: 'Entrada ' + (d.label || d.id) };
+      }
+      default: throw new Error('Comando nao suportado.');
+    }
+  },
   'POST /api/power/toggle': async () => {
     if (state.connected) { await request('ssap://system/turnOff'); return { action: 'off' }; }
     await wakeOnLan(config.mac); return { action: 'on' };
