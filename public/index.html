@@ -33,6 +33,15 @@
   .seg button { min-height:38px; font-size:14px; background:#0003; }
   .seg button.on { background:var(--acc); }
   .hidden { display:none !important; }
+  .cardhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
+  .cardhead h2 { margin:0; }
+  .mini-row { display:flex; gap:6px; }
+  .mini { min-height:32px; padding:0 12px; font-size:13px; border-radius:10px; }
+  .appgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
+  .appgrid button { min-height:56px; font-size:14px; padding:4px 6px; overflow:hidden; text-overflow:ellipsis; }
+  .appgrid.editing button { background:#5a2a2a; }
+  .picklist { display:grid; gap:6px; max-height:52vh; overflow:auto; margin-top:10px; }
+  .picklist button { min-height:44px; text-align:left; padding:0 12px; }
   .muted { color:var(--mut); font-size:13px; margin:0; }
   .tvrow { background:#0003; border-radius:12px; padding:10px; }
   .tvhead { display:flex; align-items:center; gap:10px; }
@@ -97,6 +106,18 @@
     <select id="inputs"><option value="">Carregar entradas...</option></select>
   </div>
 
+  <div class="card" id="appsCard">
+    <div class="cardhead">
+      <h2>Apps</h2>
+      <div class="mini-row">
+        <button type="button" id="appsEdit" class="mini">Editar</button>
+        <button type="button" id="appsAdd" class="mini">+ Adicionar</button>
+      </div>
+    </div>
+    <div id="appsGrid" class="appgrid"></div>
+    <p id="appsEmpty" class="muted">Nenhum atalho ainda. Toque em &ldquo;+ Adicionar&rdquo; para escolher apps da TV.</p>
+  </div>
+
   <div class="card hidden" id="cfg">
     <h2>TVs salvas</h2>
     <div id="saved" class="row"></div>
@@ -116,6 +137,13 @@
   </div>
 </main>
 <div class="toast" id="toast"></div>
+<div class="modal hidden" id="picker" role="dialog" aria-modal="true">
+  <div class="box">
+    <h3>Apps da TV</h3>
+    <div id="pickList" class="picklist"></div>
+    <div class="row" style="margin:12px 0 0"><button id="pickClose" type="button">Fechar</button></div>
+  </div>
+</div>
 <div class="modal hidden" id="modal" role="dialog" aria-modal="true">
   <div class="box">
     <h3 id="mTitle">Conexão pendente</h3>
@@ -188,6 +216,9 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
 let loadedInputs = false;
 let autoScanned = false;
 let lastNotice = null;
+let shortcuts = [];
+let editingApps = false;
+let scFor = null;
 function showModal(text) {
   $('#mText').textContent = text + ' Toque em Reconectar para tentar de novo.';
   $('#modal').classList.remove('hidden');
@@ -252,6 +283,7 @@ async function refresh() {
       renderTvs();
     }
     if (!$('#cfg').classList.contains('hidden')) renderTvs();
+    if (s.id !== scFor) { scFor = s.id; if (s.id) loadShortcuts(); else { shortcuts = []; renderShortcuts(); } }
     if (!s.ip && !autoScanned) { autoScanned = true; $('#cfg').classList.remove('hidden'); scan(); }
     if (s.connected && !loadedInputs) {
       loadedInputs = true;
@@ -284,6 +316,47 @@ async function scan() {
     box.appendChild(b);
   });
 }
+// ---- atalhos de apps
+function renderShortcuts() {
+  const grid = $('#appsGrid'); grid.innerHTML = '';
+  grid.classList.toggle('editing', editingApps);
+  $('#appsEmpty').classList.toggle('hidden', shortcuts.length > 0);
+  $('#appsEdit').textContent = editingApps ? 'Concluir' : 'Editar';
+  shortcuts.forEach((a) => {
+    const b = el('button', (editingApps ? '✕ ' : '') + a.title); b.type = 'button';
+    b.addEventListener('click', async () => {
+      if (editingApps) {
+        const r = await act('/api/shortcuts/remove', { id: a.id });
+        if (r) { shortcuts = r.shortcuts; if (!shortcuts.length) editingApps = false; renderShortcuts(); }
+      } else {
+        const r = await act('/api/launch', { id: a.id }); if (r) toast('Abrindo ' + a.title);
+      }
+    });
+    grid.appendChild(b);
+  });
+}
+async function loadShortcuts() {
+  try { const r = await api('/api/shortcuts'); shortcuts = r.shortcuts; renderShortcuts(); } catch {}
+}
+$('#appsEdit').addEventListener('click', () => { editingApps = !editingApps; renderShortcuts(); });
+$('#appsAdd').addEventListener('click', async () => {
+  const list = $('#pickList'); list.innerHTML = ''; list.appendChild(el('p', 'Carregando...', 'muted'));
+  $('#picker').classList.remove('hidden');
+  let r = null; let msg = '';
+  try { r = await api('/api/apps'); } catch (e) { msg = e.message; }
+  list.innerHTML = '';
+  if (!r) { list.appendChild(el('p', 'Não foi possível listar os apps. ' + (msg || 'A TV está conectada?'), 'muted')); return; }
+  r.apps.slice().sort((x, y) => x.title.localeCompare(y.title)).forEach((a) => {
+    const have = () => shortcuts.some((x) => x.id === a.id);
+    const b = el('button', a.title + (have() ? '  ✓' : '')); b.type = 'button'; b.disabled = have();
+    b.addEventListener('click', async () => {
+      const ok = await act('/api/shortcuts/add', { id: a.id, title: a.title });
+      if (ok) { shortcuts = ok.shortcuts; b.textContent = a.title + '  ✓'; b.disabled = true; renderShortcuts(); }
+    });
+    list.appendChild(b);
+  });
+});
+$('#pickClose').addEventListener('click', () => $('#picker').classList.add('hidden'));
 $('#scan').addEventListener('click', scan);
 let mode = localStorage.getItem('mode') === 'text' ? 'text' : 'cmd';
 function applyMode() {

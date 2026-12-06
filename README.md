@@ -6,6 +6,8 @@ Comando por texto/voz: no campo "Comando" digite ou dite (microfone do teclado d
 
 Digitar na TV: no mesmo campo, troque o modo para "Digitar na TV" e envie texto para o campo de texto aberto na TV (busca, login), com botões Apagar e Enter.
 
+Atalhos de apps: no cartão "Apps", use "+ Adicionar" para escolher apps instalados na TV (YouTube, Netflix etc.) e "Editar" para remover. Os atalhos ficam salvos por TV.
+
 Funções: setas, OK, Voltar, Home, Menu, Sair; volume (repete ao segurar) e mudo; canal +/-; troca de entrada; ligar (Wake-on-LAN) e desligar.
 
 ## Uso

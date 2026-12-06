@@ -415,6 +415,26 @@ const routes = {
     const r = await request('ssap://com.webos.applicationManager/listLaunchPoints');
     return { apps: (r.launchPoints || []).map((a) => ({ id: a.id, title: a.title })) };
   },
+  // Atalhos de apps: escolhidos pelo usuario, guardados por TV no config.json
+  'GET /api/shortcuts': async () => ({ shortcuts: cur().shortcuts || [] }),
+  'POST /api/shortcuts/add': async (b) => {
+    const t = cur();
+    if (!t.id) throw new Error('Nenhuma TV selecionada.');
+    const id = String(b.id || '').slice(0, 100);
+    const title = String(b.title || id).trim().slice(0, 60);
+    if (!id) throw new Error('App invalido.');
+    t.shortcuts = t.shortcuts || [];
+    if (!t.shortcuts.some((x) => x.id === id)) t.shortcuts.push({ id, title });
+    if (t.shortcuts.length > 40) throw new Error('Limite de 40 atalhos.');
+    persist();
+    return { shortcuts: t.shortcuts };
+  },
+  'POST /api/shortcuts/remove': async (b) => {
+    const t = cur();
+    t.shortcuts = (t.shortcuts || []).filter((x) => x.id !== String(b.id));
+    persist();
+    return { shortcuts: t.shortcuts };
+  },
   'POST /api/launch': async (b) => { await request('ssap://system.launcher/launch', { id: String(b.id) }); return { ok: true }; },
   'POST /api/power/off': async () => { await powerOff(); return { ok: true }; },
   'POST /api/power/on': async () => { await powerOn(); return { ok: true }; },
