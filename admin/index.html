@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Controle LG · PINs</title>
+<style>
+  :root { --bg:#0b0d10; --panel:#14171c; --panel2:#1a1e24; --txt:#e8edf3; --mut:#8693a3; --acc:#7dd3fc; --ok:#4ade80; --warn:#fbbf24; --bad:#f87171; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:radial-gradient(120% 70% at 50% 0%, #131a22 0%, var(--bg) 60%) fixed; color:var(--txt); font:15px/1.4 system-ui,"Segoe UI",sans-serif; min-height:100vh; display:flex; justify-content:center; }
+  main { width:100%; max-width:640px; padding:28px 18px 60px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:15px; margin:0 0 10px; color:var(--mut); font-weight:600; letter-spacing:.04em; text-transform:uppercase; }
+  .muted { color:var(--mut); font-size:13px; margin:0; }
+  .card { background:var(--panel); border-radius:16px; padding:16px; margin-top:16px; box-shadow:0 4px 12px -6px #000a, 0 0 0 1px #ffffff0a; }
+  .row { display:flex; align-items:center; gap:10px; padding:10px 0; border-top:1px solid #ffffff0d; }
+  .row:first-of-type { border-top:0; }
+  .grow { flex:1; min-width:0; } .grow strong { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  input { background:#0f1216; color:var(--txt); border:0; border-radius:10px; padding:10px 12px; font:inherit; box-shadow:0 0 0 1px #ffffff12 inset; min-width:0; }
+  input:focus { outline:2px solid #7dd3fc66; }
+  button { background:var(--panel2); color:var(--txt); border:0; border-radius:10px; padding:9px 13px; font:inherit; cursor:pointer; box-shadow:0 0 0 1px #ffffff12; }
+  button:hover { box-shadow:0 0 0 1px #7dd3fc88; }
+  button.pri { background:var(--acc); color:#06222f; font-weight:650; }
+  button.del { color:var(--bad); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .add { display:flex; gap:8px; } .add input { flex:1; }
+  .limit { display:flex; align-items:center; gap:8px; } .limit input { width:70px; text-align:center; }
+  #msg { min-height:20px; margin-top:12px; font-size:14px; } #msg.err { color:var(--bad); } #msg.ok { color:var(--ok); }
+  .pinbox { background:#0f1216; border:1px solid #7dd3fc55; border-radius:14px; padding:14px; margin-top:12px; }
+  .pin { font:700 34px/1.1 ui-monospace,Consolas,monospace; letter-spacing:.18em; color:var(--acc); margin:6px 0; user-select:all; }
+  .note { border-left:3px solid var(--warn); }
+  .badge { font-size:12px; color:var(--mut); }
+</style>
+</head>
+<body>
+<main>
+  <h1>PINs de acesso</h1>
+  <p class="muted">Painel local: só funciona neste computador. Cada pessoa usa o próprio PIN no app; remover o usuário revoga o acesso na hora.</p>
+
+  <div class="card">
+    <h2>Pessoas com acesso <span id="count" class="badge"></span></h2>
+    <div id="list"></div>
+    <div class="add" style="margin-top:12px">
+      <input id="name" placeholder="Nome (ex.: Mãe)" maxlength="40" autocomplete="off">
+      <button id="btnAdd" class="pri">Adicionar</button>
+    </div>
+    <div id="pinbox" class="pinbox" hidden>
+      <div class="muted" id="pinwho"></div>
+      <div class="pin" id="pinval"></div>
+      <div class="muted">Este PIN aparece só agora e não fica salvo em texto em lugar nenhum. Anote ou envie para a pessoa.</div>
+      <div style="margin-top:10px"><button id="btnCopy">Copiar</button> <button id="btnHide">Ocultar</button></div>
+    </div>
+    <div id="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>Limite de usuários</h2>
+    <div class="limit"><input id="max" type="number" min="1" max="50"><button id="btnMax">Salvar limite</button></div>
+    <p class="muted" style="margin-top:8px">Reduzir o limite não remove ninguém; apenas impede novos cadastros até ficar abaixo dele.</p>
+  </div>
+
+  <div class="card">
+    <h2>Bloqueios</h2>
+    <p class="muted" style="margin-bottom:10px">Se alguém errar o PIN 5 vezes, o aparelho fica 1 minuto bloqueado. Libere agora se foi engano.</p>
+    <button id="btnUnlock">Liberar todos os bloqueios</button>
+  </div>
+
+  <div class="card note">
+    <h2>Anotações para o futuro</h2>
+    <p class="muted"><strong style="color:var(--txt)">Cloudflare Access:</strong> hoje o acesso de fora é protegido só pelo PIN de cada pessoa. Uma segunda camada gratuita é colocar o Cloudflare Access na frente do domínio (login por e-mail dos familiares) antes mesmo de a página do app abrir. Não está ativo; implementar quando o app ficar público na internet.</p>
+  </div>
+</main>
+<script>
+const TOKEN = '__TOKEN__';
+const $ = (s) => document.querySelector(s);
+const msg = (t, k) => { const m = $('#msg'); m.textContent = t || ''; m.className = k || ''; };
+async function api(path, body) {
+  const r = await fetch('/api' + path, { method: body ? 'POST' : 'GET', headers: { 'x-admin-token': TOKEN, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || 'Erro ' + r.status);
+  return j;
+}
+const fmt = (ts) => ts ? new Date(ts).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : 'nunca';
+let data = { users: [], maxUsers: 5 };
+function draw() {
+  $('#count').textContent = '(' + data.users.length + ' de ' + data.maxUsers + ')';
+  $('#max').value = data.maxUsers;
+  $('#btnAdd').disabled = data.users.length >= data.maxUsers;
+  const box = $('#list'); box.textContent = '';
+  if (!data.users.length) { const p = document.createElement('p'); p.className = 'muted'; p.textContent = 'Ninguém cadastrado ainda.'; box.appendChild(p); }
+  data.users.forEach((u) => {
+    const row = document.createElement('div'); row.className = 'row';
+    const g = document.createElement('div'); g.className = 'grow';
+    const s = document.createElement('strong'); s.textContent = u.name;
+    const m = document.createElement('span'); m.className = 'muted'; m.textContent = 'Último acesso: ' + fmt(u.lastSeen) + ' · criado em ' + fmt(u.createdAt);
+    g.append(s, m);
+    const bn = document.createElement('button'); bn.textContent = 'Renomear';
+    bn.onclick = async () => { const n = prompt('Novo nome:', u.name); if (n === null) return; run(() => api('/users/rename', { id: u.id, name: n }), 'Nome alterado.'); };
+    const br = document.createElement('button'); br.textContent = 'Novo PIN';
+    br.onclick = () => { if (confirm('Gerar novo PIN para ' + u.name + '? O PIN antigo deixa de funcionar.')) run(() => api('/users/reset', { id: u.id }), 'Novo PIN gerado.', u.name); };
+    const bd = document.createElement('button'); bd.textContent = 'Remover'; bd.className = 'del';
+    bd.onclick = () => { if (confirm('Remover ' + u.name + '? O acesso é revogado na hora.')) run(() => api('/users/remove', { id: u.id }), u.name + ' removido(a).'); };
+    row.append(g, bn, br, bd); box.appendChild(row);
+  });
+}
+async function run(fn, okText, who) {
+  msg('');
+  try {
+    const r = await fn(); data = { users: r.users || data.users, maxUsers: r.maxUsers || data.maxUsers };
+    if (r.pin) { $('#pinwho').textContent = 'PIN de ' + (who || r.created.name) + ':'; $('#pinval').textContent = r.pin; $('#pinbox').hidden = false; } else if (!who) $('#pinbox').hidden = true;
+    draw(); msg(okText, 'ok');
+  } catch (e) { msg(e.message, 'err'); }
+}
+$('#btnAdd').onclick = () => { const n = $('#name').value; run(async () => { const r = await api('/users', { name: n }); $('#name').value = ''; return r; }, 'Usuário criado.'); };
+$('#name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('#btnAdd').click(); });
+$('#btnMax').onclick = () => run(() => api('/settings', { maxUsers: Number($('#max').value) }), 'Limite salvo.');
+$('#btnUnlock').onclick = () => run(() => api('/unlock', {}).then(() => ({})), 'Bloqueios liberados.');
+$('#btnHide').onclick = () => { $('#pinbox').hidden = true; $('#pinval').textContent = ''; };
+$('#btnCopy').onclick = async () => { try { await navigator.clipboard.writeText($('#pinval').textContent); msg('PIN copiado.', 'ok'); } catch { msg('Selecione o PIN e copie manualmente.', 'err'); } };
+run(() => api('/users'), '');
+</script>
+</body>
+</html>

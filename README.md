@@ -21,17 +21,33 @@ npm install
 npm start
 ```
 
-1. O terminal mostra o endereço (ex.: `http://<ip-do-pc>:8787`) e o **PIN de acesso** (gerado na primeira execução e salvo em `config.json`). Abra o endereço no celular, na mesma rede Wi-Fi, e digite o PIN quando pedido.
+1. O terminal mostra o endereço (ex.: `http://<ip-do-pc>:8787`) e, na primeira execução, o PIN do usuário **Principal** (8 dígitos, mostrado **uma única vez**; o `config.json` guarda só hashes scrypt, nunca o PIN). Abra o endereço no celular, na mesma rede Wi-Fi, e digite o PIN. Para outras pessoas, cadastre PINs no painel local (abaixo). Para trocar o PIN do Principal: `node server.js --new-pin`.
 2. Em **Config**, informe o IP da TV (e use "detectar MAC" para o Wake-on-LAN).
 3. A TV exibirá um pedido de pareamento: aceite com o controle da TV. A chave é salva em `config.json` (fora do git).
 4. Para ligar a TV pelo app, ative na TV a opção de ligar pela rede (Wake-on-LAN / "Ligar via Wi-Fi/LAN").
 5. Opcional: "Adicionar à tela inicial" para instalar o PWA.
 
-Variáveis: `PORT` (padrão 8787), `TV_IP`, `PIN` (define o PIN em vez do gerado).
+Variáveis: `PORT` (padrão 8787), `TV_IP`, `PIN` (acesso extra só em memória; nada é gravado), `CONFIG_PATH` (onde fica o `config.json`), `HOST` (interface de escuta), `TRUST_PROXY=1` (atrás do túnel; veja Deploy), `ADMIN_PORT` (painel de PINs, padrão 8790; `0` desliga).
+
+## PIN por pessoa (painel local)
+
+Cada familiar tem nome e PIN próprios (8 dígitos). O cadastro é feito num painel que **só abre neste computador**: `http://127.0.0.1:8790` (porta separada, escuta apenas em loopback, não passa pelo túnel nem pela rede). Lá você adiciona, renomeia, gera novo PIN, remove (revoga na hora), define o **limite de usuários** (padrão 5) e libera bloqueios. O PIN novo aparece uma única vez. O painel exige um token por inicialização e confere o Host/Origin, para que páginas abertas no navegador não consigam usá-lo.
+
+## Deploy com domínio (servidor em casa + Cloudflare Tunnel)
+
+O servidor precisa ficar na mesma rede da TV (SSAP, Wake-on-LAN), então roda num computador de casa sempre ligado e o túnel o publica com HTTPS, sem abrir porta no roteador.
+
+1. Rode o servidor com `TRUST_PROXY=1` (ele passa a escutar só em `127.0.0.1` e usa o IP real do visitante, vindo do `CF-Connecting-IP`, para o bloqueio de tentativas). Guarde o config fora do repositório: `CONFIG_PATH=C:\dados\lgtv\config.json`.
+2. Instale o `cloudflared`, crie um túnel apontando seu domínio (ex.: `tv.seudominio.com`) para `http://127.0.0.1:8787` e rode-o como serviço do Windows.
+3. Mantenha o servidor como serviço (reinicia sozinho), por exemplo com NSSM ou o Agendador de Tarefas.
+4. Faça backup do `config.json` e do `config.json.bak` (contêm a chave de pareamento da TV e os hashes dos PINs).
+5. Não aponte o túnel para a porta do painel (8790).
+
+Pendente para o futuro: **Cloudflare Access** na frente do domínio (login por e-mail dos familiares, gratuito) como segunda camada antes mesmo de a página do app abrir. Ainda não está ativo.
 
 ## Aviso de segurança
 
-O acesso à API exige um PIN de 6 dígitos (5 erros bloqueiam o aparelho por 1 minuto). Ainda assim a conexão é HTTP sem criptografia: use apenas em rede local confiável e não exponha a porta à internet.
+O acesso à API exige o PIN de uma pessoa cadastrada (8 dígitos para os novos; 5 erros bloqueiam o aparelho por 1 minuto, e há um limite global de verificações erradas por minuto). Sem o túnel a conexão é HTTP sem criptografia: use apenas em rede local confiável e não exponha a porta à internet. Para acesso de fora use o túnel (HTTPS).
 
 ## Status
 

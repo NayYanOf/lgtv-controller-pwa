@@ -12,12 +12,23 @@ const { parseCommand } = require('./voice');
 const PORT = Number(process.env.PORT) || 8787;
 const CONFIG_PATH = process.env.CONFIG_PATH || path.join(__dirname, 'config.json'); // ip, mac, clientKey (fica fora do git)
 const PUBLIC_DIR = path.join(__dirname, 'public');
+const HOST = process.env.HOST || (process.env.TRUST_PROXY === '1' ? '127.0.0.1' : '0.0.0.0');
+const validIp = (s) => /^\d{1,3}(\.\d{1,3}){3}$/.test(s) && s.split('.').every((o) => Number(o) <= 255);
 
 // ------------------------------------------------------------------ config
 // config.json: { pin, active, tvs: [{ id, ip, mac, clientKey, name, uuid, named }] }
 function readStore() {
   let st;
-  try { st = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { st = {}; }
+  // Arquivo ausente = primeira execucao. Arquivo existente mas ilegivel NAO pode virar "vazio" (perderia TVs e atalhos):
+  // tenta a copia .bak e, se tambem falhar, aborta sem sobrescrever nada.
+  const load = (p) => JSON.parse(fs.readFileSync(p, 'utf8'));
+  try { st = load(CONFIG_PATH); } catch (e) {
+    if (e.code === 'ENOENT' && !fs.existsSync(CONFIG_PATH + '.bak')) st = {};
+    else {
+      try { st = load(CONFIG_PATH + '.bak'); console.warn('config.json ilegivel; usando a copia config.json.bak'); }
+      catch { console.error('Nao consegui ler ' + CONFIG_PATH + ' nem a copia .bak. Corrija ou apague o arquivo de proposito. Nada foi alterado.'); process.exit(1); }
+    }
+  }
   if (!Array.isArray(st.tvs)) { // migra o formato antigo (uma TV so)
     st.tvs = [];
     if (st.ip) {
@@ -30,7 +41,12 @@ function readStore() {
   return st;
 }
 let store = readStore();
-function persist() { fs.writeFileSync(CONFIG_PATH, JSON.stringify(store, null, 2)); }
+function persist() { // grava em arquivo temporario e troca (nunca deixa o config pela metade); guarda a versao anterior em .bak
+  const tmp = CONFIG_PATH + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(store, null, 2));
+  try { fs.copyFileSync(CONFIG_PATH, CONFIG_PATH + '.bak'); } catch {}
+  fs.renameSync(tmp, CONFIG_PATH);
+}
 const cur = () => store.tvs.find((t) => t.id === store.active) || {};
 function patchTv(id, patch) {
   const t = store.tvs.find((x) => x.id === id);
@@ -42,24 +58,89 @@ if (process.env.TV_IP && !store.tvs.some((t) => t.ip === process.env.TV_IP)) {
   store.active = process.env.TV_IP;
 }
 
-// PIN de acesso: env PIN, ou o salvo em config.json, ou um novo de 6 digitos gerado na primeira execucao.
-if (!process.env.PIN && !store.pin) { store.pin = String(require('crypto').randomInt(0, 1e6)).padStart(6, '0'); persist(); }
-const getPin = () => String(process.env.PIN || store.pin);
+// Acesso: um PIN por pessoa. O config.json guarda so hashes (scrypt com sal), nunca o PIN.
+//  - store.users: [{ id, name, pinHash, createdAt, lastSeen }]; store.maxUsers limita o cadastro (padrao 5).
+//  - Usuarios sao criados/revogados no painel local (admin.js, so em 127.0.0.1), nao pelo app.
+//  - Primeira execucao: cria o usuario "Principal" com um PIN de 8 digitos, mostrado UMA vez no terminal.
+//  - Config antigo (pin em texto ou pinHash unico): vira o usuario "Principal" (PIN antigo continua valendo).
+//  - node server.js --new-pin: gera outro PIN para o "Principal" (mostrado uma vez) e invalida o anterior.
+//  - env PIN: vale so em memoria, como um acesso extra; nada e gravado.
+const crypto = require('crypto');
+const PIN_DIGITS = 8;
+const hashPin = (pin, salt = crypto.randomBytes(16)) => 'scrypt$' + salt.toString('hex') + '$' + crypto.scryptSync(String(pin), salt, 32).toString('hex');
+function checkHash(pin, stored) {
+  const [alg, salt, hash] = String(stored || '').split('$');
+  if (alg !== 'scrypt' || !salt || !hash) return false;
+  const a = crypto.scryptSync(String(pin), Buffer.from(salt, 'hex'), 32);
+  const b = Buffer.from(hash, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+const newPin = () => String(crypto.randomInt(0, 10 ** PIN_DIGITS)).padStart(PIN_DIGITS, '0');
+const newUser = (name, pin) => ({ id: crypto.randomBytes(6).toString('hex'), name, pinHash: hashPin(pin), createdAt: Date.now(), lastSeen: null });
+let freshPin = null;
+{
+  let dirty = false;
+  if (!Array.isArray(store.users)) { store.users = []; dirty = true; }
+  const legacy = store.pin ? hashPin(store.pin) : store.pinHash;
+  if (legacy) { store.users.unshift({ id: crypto.randomBytes(6).toString('hex'), name: 'Principal', pinHash: legacy, createdAt: Date.now(), lastSeen: null }); delete store.pin; delete store.pinHash; dirty = true; }
+  if (!(store.maxUsers >= 1)) { store.maxUsers = 5; dirty = true; }
+  if (process.argv.includes('--new-pin')) {
+    freshPin = newPin();
+    if (store.users.length) store.users[0].pinHash = hashPin(freshPin); else store.users.push(newUser('Principal', freshPin));
+    persist();
+    console.log('Novo PIN do usuario "' + store.users[0].name + '" (so aparece agora, anote): ' + freshPin);
+    process.exit(0);
+  }
+  if (!store.users.length && !process.env.PIN) { freshPin = newPin(); store.users.push(newUser('Principal', freshPin)); dirty = true; }
+  if (dirty) persist();
+}
+const envPinHash = process.env.PIN ? hashPin(process.env.PIN) : null;
+const procKey = crypto.randomBytes(32);
+const fastKey = (pin) => crypto.createHmac('sha256', procKey).update(String(pin)).digest('hex'); // PIN ja validado: evita refazer o scrypt a cada clique
+const pinCache = new Map(); // fastKey -> id do usuario
+const slowFails = []; // instantes das verificacoes erradas (limite global do custo do scrypt)
+const SLOW_MAX = 40; // erros por minuto, no servidor todo; acima disso so PINs ja validados passam
+function findUser(given) {
+  const k = fastKey(given);
+  const id = pinCache.get(k);
+  if (id) { const u = id === 'env' ? { id: 'env', name: '(variavel PIN)' } : store.users.find((x) => x.id === id); if (u) return u; pinCache.delete(k); }
+  const now = Date.now();
+  while (slowFails.length && slowFails[0] < now - 60000) slowFails.shift();
+  if (slowFails.length >= SLOW_MAX) return 'busy';
+  if (envPinHash && checkHash(given, envPinHash)) { pinCache.set(k, 'env'); return { id: 'env', name: '(variavel PIN)' }; }
+  for (const u of store.users) if (checkHash(given, u.pinHash)) { pinCache.set(k, u.id); return u; }
+  slowFails.push(now);
+  return null;
+}
+// IP do cliente. Atras do Cloudflare Tunnel todo acesso chega de 127.0.0.1; so entao (e com TRUST_PROXY=1) vale o CF-Connecting-IP.
+const TRUST_PROXY = process.env.TRUST_PROXY === '1';
+const isLoop = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+function clientIp(req) {
+  const ra = req.socket.remoteAddress;
+  if (TRUST_PROXY && isLoop(ra)) { const h = String(req.headers['cf-connecting-ip'] || ''); if (/^[0-9a-fA-F:.]{3,45}$/.test(h)) return h; }
+  return ra;
+}
 const fails = new Map(); // ip -> { n, until }
 function pinOk(req) {
-  const ip = req.socket.remoteAddress;
+  const ip = clientIp(req);
   const f = fails.get(ip) || { n: 0, until: 0 };
   if (f.until > Date.now()) return 'locked';
   const given = String(req.headers['x-pin'] || '');
   if (!given) return 'bad'; // sem PIN: nao conta como tentativa (o app ainda vai pedir)
-  const a = Buffer.from(given);
-  const b = Buffer.from(getPin());
-  if (a.length === b.length && require('crypto').timingSafeEqual(a, b)) { fails.delete(ip); return 'ok'; }
+  const u = given.length <= 64 ? findUser(given) : null;
+  if (u === 'busy') return 'locked';
+  if (u) {
+    fails.delete(ip);
+    if (u.id !== 'env' && (!u.lastSeen || Date.now() - u.lastSeen > 600000)) { u.lastSeen = Date.now(); persist(); }
+    return 'ok';
+  }
   f.n += 1;
   if (f.n >= 5) { f.n = 0; f.until = Date.now() + 60000; }
   fails.set(ip, f);
   return 'bad';
 }
+// ganchos para o painel local (admin.js)
+const adminCtx = { store, persist, hashPin, newPin, newUser, clearPinCache: () => pinCache.clear(), clearLocks: () => { fails.clear(); slowFails.length = 0; } };
 
 // ------------------------------------------------------------- TV connection
 let tv = null;
@@ -206,9 +287,9 @@ function probe(ip, ms = 800) { // a TV responde na porta 3000 enquanto esta liga
 async function powerOff() {
   if (transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
   const t = cur();
-  await request('ssap://system/turnOff');
   const me = { kind: 'off' };
-  transition = me;
+  transition = me; // marca antes de qualquer await: chamadas simultaneas caem no aviso acima
+  try { await request('ssap://system/turnOff'); } catch (e) { if (transition === me) transition = null; throw e; }
   (async () => { // 1s depois do clique, confere se a TV parou de responder
     for (let i = 0; i < 9 && transition === me; i += 1) {
       await wait(1000);
@@ -222,9 +303,9 @@ async function powerOff() {
 async function powerOn() {
   if (transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
   const t = cur();
-  await wakeOnLan(t.mac);
   const me = { kind: 'on' };
   transition = me;
+  try { await wakeOnLan(t.mac); } catch (e) { if (transition === me) transition = null; throw e; }
   (async () => { // espera a TV responder e forca uma conexao nova (ate ~40s)
     let lastForce = 0;
     for (let i = 1; i <= 20 && transition === me; i += 1) {
@@ -305,7 +386,12 @@ function httpGetText(url, ms) {
     r.on('error', () => resolve(''));
   });
 }
-function discoverTvs(ms = 3000) {
+let discoverRun = null;
+function discoverTvs() { // buscas simultaneas dividem uma so varredura
+  if (!discoverRun) discoverRun = discoverTvsOnce().finally(() => { discoverRun = null; });
+  return discoverRun;
+}
+function discoverTvsOnce(ms = 3000) {
   const found = new Map(); // ip -> { ip, uuid, location }
   const lines = ['M-SEARCH * HTTP/1.1', 'HOST: 239.255.255.250:1900', 'MAN: "ssdp:discover"', 'MX: 2', 'ST: ' + LG_ST, '', ''];
   const msg = Buffer.from(lines.join('\r\n'));
@@ -352,7 +438,7 @@ const routes = {
   }),
   'POST /api/config': async (b) => {
     const ip = String(b.ip || '').trim();
-    if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('IP invalido.');
+    if (!validIp(ip)) throw new Error('IP invalido.');
     const uuid = b.uuid ? String(b.uuid).slice(0, 80) : undefined;
     // mesma TV (mesmo uuid ou IP) reaproveita o registro e o pareamento
     let t = store.tvs.find((x) => (uuid && x.uuid === uuid) || x.ip === ip);
@@ -378,7 +464,7 @@ const routes = {
     let ipChanged = false;
     if (b.ip !== undefined) {
       const ip = String(b.ip).trim();
-      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('IP invalido.');
+      if (!validIp(ip)) throw new Error('IP invalido.');
       ipChanged = ip !== t.ip; t.ip = ip;
     }
     if (b.mac !== undefined) t.mac = String(b.mac).trim() || undefined;
@@ -555,14 +641,18 @@ http.createServer(async (req, res) => {
   // arquivos estaticos
   const rel = url.pathname === '/' ? 'index.html' : url.pathname.replace(/^\/+/, '');
   const file = path.join(PUBLIC_DIR, path.normalize(rel));
-  if (!file.startsWith(PUBLIC_DIR) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('Not found'); }
+  if (!file.startsWith(PUBLIC_DIR + path.sep) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) { res.writeHead(404); return res.end('Not found'); }
   res.writeHead(200, { 'Content-Type': MIME[path.extname(file)] || 'application/octet-stream' });
   fs.createReadStream(file).pipe(res);
-}).listen(PORT, '0.0.0.0', () => {
-  const nets = Object.values(require('os').networkInterfaces()).flat().filter((n) => n.family === 'IPv4' && !n.internal);
-  console.log(`PIN de acesso: ${getPin()}`);
-  console.log('Controle remoto rodando. Abra no celular (mesma rede Wi-Fi):');
-  nets.forEach((n) => console.log(`  http://${n.address}:${PORT}`));
+}).listen(PORT, HOST, () => {
+  if (freshPin) console.log(`PIN do usuario "Principal" (so aparece agora, anote): ${freshPin}`);
+  else console.log('Acesso por PIN: cada pessoa tem o seu (cadastre no painel local). Novo PIN do Principal: node server.js --new-pin');
+  console.log('Controle remoto rodando.' + (TRUST_PROXY ? ' Atras de proxy confiavel (TRUST_PROXY=1).' : ''));
+  if (HOST === '0.0.0.0') {
+    console.log('Abra no celular (mesma rede Wi-Fi):');
+    Object.values(require('os').networkInterfaces()).flat().filter((n) => n.family === 'IPv4' && !n.internal).forEach((n) => console.log(`  http://${n.address}:${PORT}`));
+  } else console.log(`Escutando so em ${HOST}:${PORT} (use o tunel/proxy para acessar de fora).`);
+  require('./admin').start(adminCtx);
 });
 
 // Vigia: se a TV responde na rede mas a conexao ficou presa (socket velho depois de ligar/desligar),

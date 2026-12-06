@@ -111,7 +111,7 @@ let pinSnooze = 0; // depois de cancelar, nao pergunta de novo por 20s (ou ate t
 function getPin() {
   if (Date.now() < pinSnooze) return Promise.resolve(null);
   if (!pinPromise) {
-    pinPromise = dialog({ title: 'PIN de acesso', text: 'Digite o PIN mostrado no terminal do servidor.', input: { type: 'password', inputmode: 'numeric', placeholder: 'PIN', maxlength: 20 }, ok: 'Entrar', cancel: 'Cancelar' })
+    pinPromise = dialog({ title: 'PIN de acesso', text: 'Digite o seu PIN de acesso (quem administra o servidor cadastra e entrega).', input: { type: 'password', inputmode: 'numeric', placeholder: 'PIN', maxlength: 20 }, ok: 'Entrar', cancel: 'Cancelar' })
       .then((p) => {
         const v = p && p.trim();
         if (v) localStorage.setItem('pin', v); else pinSnooze = Date.now() + 20000;
