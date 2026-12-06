@@ -1,0 +1,9 @@
+{
+  "name": "tv-remote",
+  "version": "0.1.0",
+  "description": "Controle remoto web (PWA) para TVs LG webOS",
+  "private": true,
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "dependencies": { "lgtv2": "^1.6.0" }
+}

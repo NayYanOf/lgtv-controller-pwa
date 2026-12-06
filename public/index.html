@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111318">
+<link rel="manifest" href="manifest.webmanifest">
+<title>Controle TV</title>
+<style>
+  :root { --bg:#111318; --card:#1c1f27; --btn:#2a2e39; --btn2:#353a48; --txt:#eceef3; --mut:#8b91a1; --ok:#3ecf8e; --bad:#ef5b5b; --acc:#5b8cff; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  body { margin:0; background:var(--bg); color:var(--txt); font:16px system-ui,sans-serif; display:flex; justify-content:center; }
+  main { width:100%; max-width:420px; padding:16px 16px 40px; }
+  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
+  .status { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mut); }
+  .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); }
+  .dot.on { background:var(--ok); } .dot.pair { background:#f5b84b; }
+  button { font:inherit; color:var(--txt); background:var(--btn); border:0; border-radius:14px; min-height:52px; cursor:pointer; touch-action:manipulation; }
+  button:active { background:var(--btn2); transform:scale(.97); }
+  .row { display:grid; gap:10px; margin-bottom:10px; }
+  .r2 { grid-template-columns:1fr 1fr; } .r3 { grid-template-columns:repeat(3,1fr); }
+  .pwr-on { background:#1f4d3a; } .pwr-off { background:#5a2a2a; }
+  .dpad { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:14px 0; }
+  .dpad button { min-height:64px; font-size:22px; }
+  .dpad .ok { background:var(--acc); font-size:16px; font-weight:600; }
+  .card { background:var(--card); border-radius:16px; padding:12px; margin-top:14px; }
+  .card h2 { font-size:13px; font-weight:600; margin:0 0 10px; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; }
+  select, input { width:100%; font:inherit; color:var(--txt); background:var(--btn); border:0; border-radius:12px; padding:14px; margin-bottom:8px; }
+  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:12px; font-size:14px; opacity:0; transition:.2s; pointer-events:none; max-width:90%; }
+  .toast.show { opacity:1; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div class="status"><span class="dot" id="dot"></span><span id="stxt">...</span></div>
+    <button id="cfgBtn" style="min-height:40px;padding:0 14px">Config</button>
+  </header>
+
+  <div class="row r2">
+    <button class="pwr-on" data-api="/api/power/on">Ligar</button>
+    <button class="pwr-off" data-api="/api/power/off">Desligar</button>
+  </div>
+
+  <div class="dpad">
+    <button data-api="/api/key" data-body='{"name":"HOME"}'>Home</button>
+    <button data-api="/api/key" data-body='{"name":"UP"}'>&#9650;</button>
+    <button data-api="/api/key" data-body='{"name":"MENU"}'>Menu</button>
+    <button data-api="/api/key" data-body='{"name":"LEFT"}'>&#9664;</button>
+    <button class="ok" data-api="/api/key" data-body='{"name":"ENTER"}'>OK</button>
+    <button data-api="/api/key" data-body='{"name":"RIGHT"}'>&#9654;</button>
+    <button data-api="/api/key" data-body='{"name":"BACK"}'>Voltar</button>
+    <button data-api="/api/key" data-body='{"name":"DOWN"}'>&#9660;</button>
+    <button data-api="/api/key" data-body='{"name":"EXIT"}'>Sair</button>
+  </div>
+
+  <div class="row r3">
+    <button data-api="/api/volume" data-body='{"delta":-1}' data-repeat>Vol &minus;</button>
+    <button data-api="/api/mute">Mudo</button>
+    <button data-api="/api/volume" data-body='{"delta":1}' data-repeat>Vol +</button>
+  </div>
+  <div class="row r2">
+    <button data-api="/api/channel" data-body='{"dir":"down"}'>Canal &minus;</button>
+    <button data-api="/api/channel" data-body='{"dir":"up"}'>Canal +</button>
+  </div>
+
+  <div class="card">
+    <h2>Entrada</h2>
+    <select id="inputs"><option value="">Carregar entradas...</option></select>
+  </div>
+
+  <div class="card hidden" id="cfg">
+    <h2>Configuração</h2>
+    <input id="ip" inputmode="decimal" placeholder="IP da TV (ex.: 192.168.x.x)">
+    <input id="mac" placeholder="MAC da TV (para ligar)">
+    <div class="row r2">
+      <button id="saveCfg">Salvar e conectar</button>
+      <button id="detectMac">Detectar MAC</button>
+    </div>
+    <p style="color:var(--mut);font-size:13px;margin:6px 0 0">
+      Ao conectar pela primeira vez, a TV mostra um pedido de pareamento: aceite com o controle da TV.
+      Para ligar a TV, ative &ldquo;Ligar pela rede&rdquo; (Wake-on-LAN) nas configurações da TV.
+    </p>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); };
+
+async function api(path, body, retry = true) {
+  const headers = { 'x-pin': localStorage.getItem('pin') || '' };
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (r.status === 401 && retry) {
+    const p = prompt('PIN de acesso (mostrado no terminal do servidor):');
+    if (p) { localStorage.setItem('pin', p.trim()); return api(path, body, false); }
+  }
+  if (!r.ok) throw new Error(j.error || 'Erro');
+  return j;
+}
+async function act(path, body) {
+  try { if (navigator.vibrate) navigator.vibrate(8); return await api(path, body || {}); }
+  catch (e) { toast(e.message); }
+}
+
+// botoes
+document.querySelectorAll('button[data-api]').forEach((b) => {
+  const fire = () => act(b.dataset.api, b.dataset.body ? JSON.parse(b.dataset.body) : {});
+  if (b.hasAttribute('data-repeat')) {
+    let timer;
+    const stop = () => { clearInterval(timer); timer = null; };
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); timer = setInterval(fire, 220); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
+  } else b.addEventListener('click', fire);
+});
+
+// status
+let loadedInputs = false;
+async function refresh() {
+  try {
+    const s = await api('/api/status');
+    $('#dot').className = 'dot' + (s.connected ? ' on' : s.pairing ? ' pair' : '');
+    $('#stxt').textContent = s.connected ? 'Conectado' : s.pairing ? 'Aceite o pareamento na TV' : (s.error || 'Desconectado');
+    if (document.activeElement !== $('#ip')) $('#ip').value = s.ip || '';
+    if (document.activeElement !== $('#mac')) $('#mac').value = s.mac || '';
+    if (!s.ip) $('#cfg').classList.remove('hidden');
+    if (s.connected && !loadedInputs) {
+      loadedInputs = true;
+      const r = await api('/api/inputs').catch(() => ({ inputs: [] }));
+      $('#inputs').innerHTML = '<option value="">Escolher entrada...</option>' + r.inputs.map((i) => `<option value="${i.id}">${i.label || i.id}</option>`).join('');
+    }
+    if (!s.connected) loadedInputs = false;
+  } catch { $('#dot').className = 'dot'; $('#stxt').textContent = 'Servidor offline'; }
+}
+setInterval(refresh, 2000); refresh();
+
+$('#inputs').addEventListener('change', (e) => { if (e.target.value) act('/api/input', { id: e.target.value }); });
+$('#cfgBtn').addEventListener('click', () => $('#cfg').classList.toggle('hidden'));
+$('#saveCfg').addEventListener('click', async () => { const r = await act('/api/config', { ip: $('#ip').value, mac: $('#mac').value }); if (r) toast('Conectando...'); });
+$('#detectMac').addEventListener('click', async () => { const r = await act('/api/detect-mac'); if (r) { $('#mac').value = r.mac; toast('MAC: ' + r.mac); } });
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script>
+</body>
+</html>
