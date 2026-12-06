@@ -437,4 +437,21 @@ http.createServer(async (req, res) => {
   nets.forEach((n) => console.log(`  http://${n.address}:${PORT}`));
 });
 
+// Vigia: se a TV responde na rede mas a conexao ficou presa (socket velho depois de ligar/desligar),
+// abre uma conexao nova. Cobre tambem a TV ligada pelo controle fisico.
+let watching = false;
+let misses = 0;
+setInterval(async () => {
+  const t = cur();
+  if (watching || !t.ip || !tv || state.pairing || transition) return;
+  watching = true;
+  try {
+    const up = await probe(t.ip, 1500);
+    if (state.connected) { // marcada como conectada, mas a TV sumiu (ex.: desligada pelo controle fisico)
+      misses = up ? 0 : misses + 1;
+      if (misses >= 2) { state.connected = false; misses = 0; }
+    } else if (up && !state.pairing) connect();
+  } finally { watching = false; }
+}, 8000);
+
 connect();
