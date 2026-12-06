@@ -16,7 +16,8 @@
   .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); }
   .dot.on { background:var(--ok); } .dot.pair { background:#f5b84b; }
   button { font:inherit; color:var(--txt); background:var(--btn); border:0; border-radius:14px; min-height:52px; cursor:pointer; touch-action:manipulation; }
-  button:active { background:var(--btn2); transform:scale(.97); }
+  button:active { background:var(--btn2); transform:scale(.94); filter:brightness(1.35); }
+  button:disabled { opacity:.55; cursor:default; }
   .row { display:grid; gap:10px; margin-bottom:10px; }
   .r2 { grid-template-columns:1fr 1fr; } .r3 { grid-template-columns:repeat(3,1fr); }
   .pwr-on { background:#1f4d3a; } .pwr-off { background:#5a2a2a; }
@@ -117,9 +118,16 @@ async function api(path, body, retry = true) {
   if (!r.ok) throw new Error(j.error || 'Erro');
   return j;
 }
+// Vibracao ao tocar (Android/Chrome). O iPhone (Safari) nao suporta a API: la vale so o efeito visual.
+const buzz = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch {} };
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest && e.target.closest('button');
+  if (b && !b.disabled) buzz(20);
+}, true);
+
 async function act(path, body) {
-  try { if (navigator.vibrate) navigator.vibrate(8); return await api(path, body || {}); }
-  catch (e) { toast(e.message); }
+  try { return await api(path, body || {}); }
+  catch (e) { buzz([30, 40, 30]); toast(e.message); }
 }
 
 // botoes
@@ -128,7 +136,7 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
   if (b.hasAttribute('data-repeat')) {
     let timer;
     const stop = () => { clearInterval(timer); timer = null; };
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); timer = setInterval(fire, 220); });
+    b.addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); timer = setInterval(() => { buzz(10); fire(); }, 220); });
     ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
   } else b.addEventListener('click', fire);
 });
@@ -136,6 +144,8 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
 // status
 let loadedInputs = false;
 let autoScanned = false;
+let lastNotice = null;
+let fastUntil = 0;
 let askedName = null;
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
 
@@ -173,7 +183,12 @@ async function refresh() {
     $('#stxt').textContent = s.connected ? 'Conectado' : s.pairing ? 'Aceite o pareamento na TV' : (s.error || 'Desconectado');
     if (document.activeElement !== $('#ip')) $('#ip').value = s.ip || '';
     if (document.activeElement !== $('#mac')) $('#mac').value = s.mac || '';
-    const pw = $('#pwr'); pw.textContent = s.connected ? 'Desligar' : 'Ligar'; pw.className = s.connected ? 'pwr-off' : 'pwr-on';
+    const pw = $('#pwr');
+    pw.disabled = !!s.transition;
+    pw.textContent = s.transition === 'off' ? 'Desligando...' : s.transition === 'on' ? 'Ligando...' : s.connected ? 'Desligar' : 'Ligar';
+    pw.className = s.transition === 'on' || (!s.transition && !s.connected) ? 'pwr-on' : 'pwr-off';
+    if (s.notice && s.notice.ts !== lastNotice) { if (lastNotice !== null) toast(s.notice.text); lastNotice = s.notice.ts; }
+    else if (!s.notice && lastNotice === null) lastNotice = 0;
     $('#stxt').textContent = (s.name && s.connected ? s.name + ' · ' : '') + $('#stxt').textContent;
     if (s.connected && s.needsName && askedName !== s.id) {
       askedName = s.id;
@@ -192,6 +207,11 @@ async function refresh() {
   } catch { $('#dot').className = 'dot'; $('#stxt').textContent = 'Servidor offline'; }
 }
 setInterval(refresh, 2000); refresh();
+setInterval(() => { if (Date.now() < fastUntil) refresh(); }, 700);
+$('#pwr').addEventListener('click', (e) => {
+  e.currentTarget.disabled = true; e.currentTarget.textContent = 'Aguarde...';
+  fastUntil = Date.now() + 70000; setTimeout(refresh, 400);
+});
 
 $('#inputs').addEventListener('change', (e) => { if (e.target.value) act('/api/input', { id: e.target.value }); });
 async function scan() {

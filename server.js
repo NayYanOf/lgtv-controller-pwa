@@ -10,7 +10,7 @@ const lgtv2 = require('lgtv2');
 const { parseCommand } = require('./voice');
 
 const PORT = Number(process.env.PORT) || 8787;
-const CONFIG_PATH = path.join(__dirname, 'config.json'); // ip, mac, clientKey (fica fora do git)
+const CONFIG_PATH = process.env.CONFIG_PATH || path.join(__dirname, 'config.json'); // ip, mac, clientKey (fica fora do git)
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // ------------------------------------------------------------------ config
@@ -88,6 +88,7 @@ function connect() {
   me.on('connect', () => {
     if (!live()) return;
     state.connected = true; state.pairing = false; state.error = null;
+    if (transition && transition.kind === 'on') transition = null;
     const rec = store.tvs.find((x) => x.id === id);
     if (rec && !rec.mac) detectMac(rec.ip).then((mac) => patchTv(id, { mac })).catch(() => {});
   });
@@ -114,6 +115,55 @@ function pressButton(name) {
       send(sock);
     });
   });
+}
+
+// ------------------------------------------------------- ligar / desligar
+// transition: null | { kind: 'on' | 'off' } enquanto o servidor confirma que a TV mudou de estado.
+let transition = null;
+let notice = null; // { text, ts }: aviso unico para o app mostrar
+const say = (text) => { notice = { text, ts: Date.now() }; };
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+function probe(ip, ms = 800) { // a TV responde na porta 3000 enquanto esta ligada
+  return new Promise((resolve) => {
+    const sock = require('net').connect({ host: ip, port: 3000, timeout: ms });
+    sock.once('connect', () => { sock.destroy(); resolve(true); });
+    sock.once('timeout', () => { sock.destroy(); resolve(false); });
+    sock.once('error', () => resolve(false));
+  });
+}
+
+async function powerOff() {
+  if (transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
+  const t = cur();
+  await request('ssap://system/turnOff');
+  const me = { kind: 'off' };
+  transition = me;
+  (async () => { // 1s depois do clique, confere se a TV parou de responder
+    for (let i = 0; i < 9 && transition === me; i += 1) {
+      await wait(1000);
+      if (transition !== me) return;
+      if (!(await probe(t.ip))) { state.connected = false; transition = null; return; }
+    }
+    if (transition === me) { transition = null; say('A TV nao desligou. Tente de novo.'); }
+  })();
+}
+
+async function powerOn() {
+  if (transition) throw new Error('Aguarde a TV terminar de mudar de estado.');
+  const t = cur();
+  await wakeOnLan(t.mac);
+  const me = { kind: 'on' };
+  transition = me;
+  (async () => { // reenvia o pacote e espera a TV conectar (ate 60s)
+    for (let i = 1; i <= 30 && transition === me; i += 1) {
+      await wait(2000);
+      if (transition !== me) return;
+      if (state.connected) { transition = null; return; }
+      if (i % 5 === 0) wakeOnLan(t.mac).catch(() => {});
+    }
+    if (transition === me) { transition = null; say('A TV nao ligou. Wake-on-LAN ativo na TV?'); }
+  })();
 }
 
 // --------------------------------------------------------------- Wake-on-LAN
@@ -217,7 +267,7 @@ function discoverTvs(ms = 3000) {
 const routes = {
   'GET /api/status': async () => {
     const t = cur();
-    return { ...state, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false };
+    return { ...state, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false, transition: transition ? transition.kind : null, notice };
   },
   'GET /api/tvs': async () => ({
     tvs: store.tvs.map((t) => ({ id: t.id, name: t.name, ip: t.ip, paired: !!t.clientKey, active: t.id === store.active, connected: t.id === store.active && state.connected })),
@@ -284,8 +334,8 @@ const routes = {
     if (!cmd) throw new Error('Nao entendi. Ex.: "volume 20", "mudo", "entrada HDMI 1", "ligar".');
     switch (cmd.type) {
       case 'power':
-        if (cmd.on) { await wakeOnLan(cur().mac); return { message: 'Ligando a TV...' }; }
-        await request('ssap://system/turnOff'); return { message: 'Desligando a TV...' };
+        if (cmd.on) { await powerOn(); return { message: 'Ligando a TV...' }; }
+        await powerOff(); return { message: 'Desligando a TV...' };
       case 'mute': {
         const cur = await request('ssap://audio/getStatus');
         await request('ssap://audio/setMute', { mute: !cur.mute });
@@ -310,8 +360,8 @@ const routes = {
     }
   },
   'POST /api/power/toggle': async () => {
-    if (state.connected) { await request('ssap://system/turnOff'); return { action: 'off' }; }
-    await wakeOnLan(cur().mac); return { action: 'on' };
+    if (state.connected) { await powerOff(); return { action: 'off' }; }
+    await powerOn(); return { action: 'on' };
   },
   'POST /api/reconnect': async () => { connect(); return { ok: true }; },
   'POST /api/key': async (b) => {
@@ -342,8 +392,8 @@ const routes = {
     return { apps: (r.launchPoints || []).map((a) => ({ id: a.id, title: a.title })) };
   },
   'POST /api/launch': async (b) => { await request('ssap://system.launcher/launch', { id: String(b.id) }); return { ok: true }; },
-  'POST /api/power/off': async () => { await request('ssap://system/turnOff'); return { ok: true }; },
-  'POST /api/power/on': async () => { await wakeOnLan(cur().mac); return { ok: true }; },
+  'POST /api/power/off': async () => { await powerOff(); return { ok: true }; },
+  'POST /api/power/on': async () => { await powerOn(); return { ok: true }; },
 };
 
 // ------------------------------------------------------------------- servidor
