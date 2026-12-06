@@ -337,6 +337,22 @@ const routes = {
     return { mac };
   },
   'POST /api/discover': async () => ({ tvs: await discoverTvs() }),
+  // Digitar na TV: funciona quando o teclado/campo de texto esta aberto na tela da TV.
+  'POST /api/text': async (b) => {
+    const base = 'ssap://com.webos.service.ime/';
+    try {
+      if (b.action === 'delete') await request(base + 'deleteCharacters', { count: Math.min(Math.max(Number(b.count) || 1, 1), 50) });
+      else if (b.action === 'enter') await request(base + 'sendEnterKey');
+      else {
+        const text = String(b.text || '').slice(0, 200);
+        if (!text) throw new Error('Digite um texto.');
+        await request(base + 'insertText', { text, replace: 0 });
+      }
+    } catch (e) {
+      throw new Error(/no.*(input|keyboard)|not.*(active|ready)|denied|-1/i.test(String(e.message || e)) ? 'Abra um campo de texto na TV (ex.: busca) e tente de novo.' : (e.message || String(e)));
+    }
+    return { ok: true };
+  },
   'POST /api/voice': async (b) => {
     const cmd = parseCommand(String(b.text || '').slice(0, 200));
     if (!cmd) throw new Error('Nao entendi. Ex.: "volume 20", "mudo", "entrada HDMI 1", "ligar".');

@@ -29,6 +29,10 @@
   .modal.hidden { display:none; }
   .modal .box { background:var(--card); border-radius:18px; padding:18px; max-width:340px; width:100%; }
   .modal h3 { margin:0 0 8px; font-size:17px; } .modal p { margin:0; color:var(--mut); font-size:14px; line-height:1.4; }
+  .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px; }
+  .seg button { min-height:38px; font-size:14px; background:#0003; }
+  .seg button.on { background:var(--acc); }
+  .hidden { display:none !important; }
   .muted { color:var(--mut); font-size:13px; margin:0; }
   .tvrow { background:#0003; border-radius:12px; padding:10px; }
   .tvhead { display:flex; align-items:center; gap:10px; }
@@ -73,12 +77,19 @@
   </div>
 
   <form class="card" id="voiceForm">
-    <h2>Comando</h2>
+    <div class="seg" id="modeSeg">
+      <button type="button" data-mode="cmd" class="on">Comando</button>
+      <button type="button" data-mode="text">Digitar na TV</button>
+    </div>
     <div class="row" style="grid-template-columns:1fr auto;margin:0">
-      <input id="voiceTxt" autocomplete="off" placeholder="Digite ou dite: volume 20, mudo, HDMI 1">
+      <input id="voiceTxt" autocomplete="off">
       <button type="submit" style="padding:0 16px">Enviar</button>
     </div>
-    <p style="color:var(--mut);font-size:13px;margin:6px 0 0">Para ditar, use o microfone do teclado do celular.</p>
+    <div class="row r2 hidden" id="textKeys" style="margin:8px 0 0">
+      <button type="button" id="tDel">&#9003; Apagar</button>
+      <button type="button" id="tEnter">&#8629; Enter</button>
+    </div>
+    <p id="modeHint" style="color:var(--mut);font-size:13px;margin:6px 0 0"></p>
   </form>
 
   <div class="card">
@@ -274,10 +285,30 @@ async function scan() {
   });
 }
 $('#scan').addEventListener('click', scan);
+let mode = localStorage.getItem('mode') === 'text' ? 'text' : 'cmd';
+function applyMode() {
+  document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
+  $('#voiceTxt').placeholder = mode === 'text' ? 'Texto para o campo aberto na TV' : 'Ex.: volume 20, mudo, HDMI 1';
+  $('#textKeys').classList.toggle('hidden', mode !== 'text');
+  $('#modeHint').textContent = mode === 'text'
+    ? 'Abra um campo de texto na TV (ex.: busca) antes de enviar.'
+    : 'Para ditar, use o microfone do teclado do celular.';
+}
+document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => {
+  mode = b.dataset.mode; localStorage.setItem('mode', mode); applyMode(); $('#voiceTxt').focus();
+}));
+applyMode();
+$('#tDel').addEventListener('click', () => act('/api/text', { action: 'delete', count: 1 }));
+$('#tEnter').addEventListener('click', () => act('/api/text', { action: 'enter' }));
 $('#voiceForm').addEventListener('submit', async (e) => {
   e.preventDefault();
   const text = $('#voiceTxt').value.trim();
   if (!text) return;
+  if (mode === 'text') {
+    const r = await act('/api/text', { text: $('#voiceTxt').value });
+    if (r) { toast('Texto enviado'); $('#voiceTxt').value = ''; }
+    return;
+  }
   const r = await act('/api/voice', { text });
   if (r) { toast(r.message); $('#voiceTxt').value = ''; }
 });
