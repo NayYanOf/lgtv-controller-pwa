@@ -63,7 +63,10 @@ function connect() {
     saveKey: (key, cb) => { config = saveConfig({ clientKey: key }); cb && cb(); },
   });
   tv.on('prompt', () => { state.pairing = true; state.error = null; });
-  tv.on('connect', () => { state.connected = true; state.pairing = false; state.error = null; });
+  tv.on('connect', () => {
+    state.connected = true; state.pairing = false; state.error = null;
+    if (!config.mac && config.ip) detectMac(config.ip).then((mac) => { config = saveConfig({ mac }); }).catch(() => {});
+  });
   tv.on('close', () => { state.connected = false; });
   tv.on('error', (e) => { state.connected = false; state.error = String(e && e.message || e); });
 }
@@ -120,15 +123,70 @@ function detectMac(ip) {
   });
 }
 
+// ------------------------------------------------------------ descoberta (SSDP)
+const LG_ST = 'urn:lge-com:service:webos-second-screen:1';
+function httpGetText(url, ms) {
+  return new Promise((resolve) => {
+    const r = http.get(url, { timeout: ms }, (res) => {
+      let d = '';
+      res.on('data', (c) => { d += c; if (d.length > 1e5) r.destroy(); });
+      res.on('end', () => resolve(d));
+      res.on('error', () => resolve(''));
+    });
+    r.on('timeout', () => { r.destroy(); resolve(''); });
+    r.on('error', () => resolve(''));
+  });
+}
+function discoverTvs(ms = 3000) {
+  const found = new Map(); // ip -> { ip, uuid, location }
+  const lines = ['M-SEARCH * HTTP/1.1', 'HOST: 239.255.255.250:1900', 'MAN: "ssdp:discover"', 'MX: 2', 'ST: ' + LG_ST, '', ''];
+  const msg = Buffer.from(lines.join('\r\n'));
+  const addrs = Object.values(require('os').networkInterfaces()).flat()
+    .filter((n) => n.family === 'IPv4' && !n.internal).map((n) => n.address);
+  const socks = addrs.map((addr) => {
+    const sock = dgram.createSocket({ type: 'udp4', reuseAddr: true });
+    sock.on('error', () => { try { sock.close(); } catch {} });
+    sock.on('message', (data, rinfo) => {
+      const t = data.toString();
+      if (!t.includes(LG_ST)) return;
+      const loc = (t.match(/^location:\s*(.+)$/im) || [])[1];
+      const uuid = ((t.match(/^usn:\s*uuid:([^:\r\n]+)/im) || [])[1] || '').trim();
+      found.set(rinfo.address, { ip: rinfo.address, uuid, location: loc && loc.trim() });
+    });
+    sock.bind(0, addr, () => {
+      try { sock.setMulticastInterface(addr); sock.send(msg, 1900, '239.255.255.250'); } catch {}
+    });
+    return sock;
+  });
+  return new Promise((resolve) => setTimeout(async () => {
+    socks.forEach((x) => { try { x.close(); } catch {} });
+    const list = await Promise.all([...found.values()].map(async (t) => {
+      let name = 'LG webOS TV';
+      if (t.location && /^http:\/\//.test(t.location)) {
+        const xml = await httpGetText(t.location, 1500);
+        const m = xml.match(/<friendlyName>([^<]+)<\/friendlyName>/);
+        if (m) name = m[1].trim();
+      }
+      return { ip: t.ip, uuid: t.uuid, name };
+    }));
+    resolve(list);
+  }, ms));
+}
+
 // --------------------------------------------------------------------- rotas
 const routes = {
-  'GET /api/status': async () => ({ ...state, ip: config.ip || null, mac: config.mac || null, paired: !!config.clientKey }),
+  'GET /api/status': async () => ({ ...state, ip: config.ip || null, mac: config.mac || null, paired: !!config.clientKey, name: config.name || null }),
   'POST /api/config': async (b) => {
     const ip = String(b.ip || '').trim();
     if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('IP invalido.');
     const next = { ...config, ip };
     if (b.mac) next.mac = String(b.mac).trim();
-    if (ip !== config.ip) delete next.clientKey; // outra TV: novo pareamento
+    if (b.name) next.name = String(b.name).slice(0, 60);
+    const uuid = b.uuid ? String(b.uuid).slice(0, 80) : undefined;
+    // mesma TV (mesmo uuid) com IP novo mantem o pareamento; outra TV exige novo pareamento
+    const sameTv = ip === config.ip || (uuid && uuid === config.uuid);
+    if (!sameTv) { delete next.clientKey; delete next.mac; }
+    if (uuid) next.uuid = uuid;
     fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2));
     config = next;
     connect();
@@ -139,6 +197,11 @@ const routes = {
     const mac = await detectMac(config.ip);
     config = saveConfig({ mac });
     return { mac };
+  },
+  'GET /api/discover': async () => ({ tvs: await discoverTvs() }),
+  'POST /api/power/toggle': async () => {
+    if (state.connected) { await request('ssap://system/turnOff'); return { action: 'off' }; }
+    await wakeOnLan(config.mac); return { action: 'on' };
   },
   'POST /api/reconnect': async () => { connect(); return { ok: true }; },
   'POST /api/key': async (b) => {

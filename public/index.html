@@ -38,9 +38,8 @@
     <button id="cfgBtn" style="min-height:40px;padding:0 14px">Config</button>
   </header>
 
-  <div class="row r2">
-    <button class="pwr-on" data-api="/api/power/on">Ligar</button>
-    <button class="pwr-off" data-api="/api/power/off">Desligar</button>
+  <div class="row">
+    <button id="pwr" class="pwr-on" data-api="/api/power/toggle">Ligar</button>
   </div>
 
   <div class="dpad">
@@ -72,6 +71,8 @@
 
   <div class="card hidden" id="cfg">
     <h2>Configuração</h2>
+    <button id="scan" style="width:100%;margin-bottom:10px">Buscar TVs na rede</button>
+    <div id="tvs" class="row"></div>
     <input id="ip" inputmode="decimal" placeholder="IP da TV (ex.: 192.168.x.x)">
     <input id="mac" placeholder="MAC da TV (para ligar)">
     <div class="row r2">
@@ -120,6 +121,7 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
 
 // status
 let loadedInputs = false;
+let autoScanned = false;
 async function refresh() {
   try {
     const s = await api('/api/status');
@@ -127,7 +129,9 @@ async function refresh() {
     $('#stxt').textContent = s.connected ? 'Conectado' : s.pairing ? 'Aceite o pareamento na TV' : (s.error || 'Desconectado');
     if (document.activeElement !== $('#ip')) $('#ip').value = s.ip || '';
     if (document.activeElement !== $('#mac')) $('#mac').value = s.mac || '';
-    if (!s.ip) $('#cfg').classList.remove('hidden');
+    const pw = $('#pwr'); pw.textContent = s.connected ? 'Desligar' : 'Ligar'; pw.className = s.connected ? 'pwr-off' : 'pwr-on';
+    $('#stxt').textContent = (s.name && s.connected ? s.name + ' · ' : '') + $('#stxt').textContent;
+    if (!s.ip && !autoScanned) { autoScanned = true; $('#cfg').classList.remove('hidden'); scan(); }
     if (s.connected && !loadedInputs) {
       loadedInputs = true;
       const r = await api('/api/inputs').catch(() => ({ inputs: [] }));
@@ -139,6 +143,22 @@ async function refresh() {
 setInterval(refresh, 2000); refresh();
 
 $('#inputs').addEventListener('change', (e) => { if (e.target.value) act('/api/input', { id: e.target.value }); });
+async function scan() {
+  const box = $('#tvs'); box.innerHTML = '<p style="color:var(--mut);margin:0">Buscando...</p>';
+  const r = await act('/api/discover');
+  const tvs = (r && r.tvs) || [];
+  box.innerHTML = tvs.length ? '' : '<p style="color:var(--mut);margin:0">Nenhuma TV encontrada. A TV está ligada e na mesma rede? Informe o IP manualmente.</p>';
+  tvs.forEach((t) => {
+    const b = document.createElement('button'); b.textContent = t.name + ' (' + t.ip + ')';
+    b.addEventListener('click', async () => {
+      $('#ip').value = t.ip;
+      const ok = await act('/api/config', { ip: t.ip, uuid: t.uuid, name: t.name });
+      if (ok) { toast('Aceite o pedido na TV com o controle'); $('#cfg').classList.add('hidden'); }
+    });
+    box.appendChild(b);
+  });
+}
+$('#scan').addEventListener('click', scan);
 $('#cfgBtn').addEventListener('click', () => $('#cfg').classList.toggle('hidden'));
 $('#saveCfg').addEventListener('click', async () => { const r = await act('/api/config', { ip: $('#ip').value, mac: $('#mac').value }); if (r) toast('Conectando...'); });
 $('#detectMac').addEventListener('click', async () => { const r = await act('/api/detect-mac'); if (r) { $('#mac').value = r.mac; toast('MAC: ' + r.mac); } });
