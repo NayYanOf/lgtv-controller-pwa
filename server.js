@@ -98,12 +98,28 @@ function wakeOnLan(mac) {
     const hex = String(mac || '').replace(/[^0-9a-f]/gi, '');
     if (hex.length !== 12) return reject(new Error('MAC invalido. Use detectar MAC ou informe manualmente.'));
     const packet = Buffer.concat([Buffer.alloc(6, 0xff), ...Array(16).fill(Buffer.from(hex, 'hex'))]);
-    const sock = dgram.createSocket('udp4');
-    sock.once('error', (e) => { sock.close(); reject(e); });
-    sock.bind(() => {
-      sock.setBroadcast(true);
-      sock.send(packet, 9, '255.255.255.255', (err) => { sock.close(); err ? reject(err) : resolve(); });
+    // Envia por cada placa de rede (o PC pode ter adaptadores virtuais), para o broadcast da sub-rede e o global.
+    const toInt = (ip) => ip.split('.').reduce((a, o) => ((a << 8) | Number(o)) >>> 0, 0);
+    const toIp = (n) => [24, 16, 8, 0].map((s) => (n >>> s) & 255).join('.');
+    const nets = Object.values(require('os').networkInterfaces()).flat().filter((n) => n.family === 'IPv4' && !n.internal);
+    let pending = 0; let sent = 0; let lastErr = null;
+    const finish = () => { if (--pending === 0) (sent ? resolve() : reject(lastErr || new Error('Nenhuma rede disponivel.'))); };
+    nets.forEach((n) => {
+      const bcast = toIp((toInt(n.address) | ~toInt(n.netmask)) >>> 0);
+      const sock = dgram.createSocket('udp4');
+      pending += 1;
+      sock.once('error', (e) => { lastErr = e; try { sock.close(); } catch {} finish(); });
+      sock.bind(0, n.address, () => {
+        sock.setBroadcast(true);
+        const targets = [[bcast, 9], [bcast, 7], ['255.255.255.255', 9]];
+        let left = targets.length;
+        targets.forEach(([host, port]) => sock.send(packet, port, host, (err) => {
+          if (err) lastErr = err; else sent += 1;
+          if (--left === 0) { sock.close(); finish(); }
+        }));
+      });
     });
+    if (!nets.length) reject(new Error('Nenhuma rede disponivel.'));
   });
 }
 
