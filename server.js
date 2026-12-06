@@ -50,7 +50,9 @@ function pinOk(req) {
   const ip = req.socket.remoteAddress;
   const f = fails.get(ip) || { n: 0, until: 0 };
   if (f.until > Date.now()) return 'locked';
-  const a = Buffer.from(String(req.headers['x-pin'] || ''));
+  const given = String(req.headers['x-pin'] || '');
+  if (!given) return 'bad'; // sem PIN: nao conta como tentativa (o app ainda vai pedir)
+  const a = Buffer.from(given);
   const b = Buffer.from(getPin());
   if (a.length === b.length && require('crypto').timingSafeEqual(a, b)) { fails.delete(ip); return 'ok'; }
   f.n += 1;

@@ -107,21 +107,31 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && sheet &&
 
 // ---------------------------------------------------------------- API
 let pinPromise = null;
-function askPin() {
+let pinSnooze = 0; // depois de cancelar, nao pergunta de novo por 20s (ou ate tocar no topo)
+function getPin() {
+  if (Date.now() < pinSnooze) return Promise.resolve(null);
   if (!pinPromise) {
     pinPromise = dialog({ title: 'PIN de acesso', text: 'Digite o PIN mostrado no terminal do servidor.', input: { type: 'password', inputmode: 'numeric', placeholder: 'PIN', maxlength: 20 }, ok: 'Entrar', cancel: 'Cancelar' })
+      .then((p) => {
+        const v = p && p.trim();
+        if (v) localStorage.setItem('pin', v); else pinSnooze = Date.now() + 20000;
+        return v || null;
+      })
       .finally(() => { pinPromise = null; });
   }
   return pinPromise;
 }
 async function api(path, body, retry = true) {
+  // sem PIN salvo: pergunta antes de chamar o servidor (assim nao conta como tentativa errada)
+  if (!localStorage.getItem('pin') && !(await getPin())) throw new Error('PIN necessario.');
   const headers = { 'x-pin': localStorage.getItem('pin') || '' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
   const j = await r.json().catch(() => ({ error: 'Resposta invalida do servidor (' + r.status + ').' }));
   if (r.status === 401 && retry) {
-    const p = await askPin();
-    if (p) { localStorage.setItem('pin', p.trim()); return api(path, body, false); }
+    localStorage.removeItem('pin');
+    if (await getPin()) return api(path, body, false);
+    throw new Error('PIN necessario.');
   }
   if (!r.ok) throw new Error(j.error || 'Erro');
   return j;
@@ -155,8 +165,10 @@ let editingApps = false;
 async function refresh() {
   let s;
   try { s = await api('/api/status'); }
-  catch {
-    $('#cname').textContent = 'Servidor offline'; $('#cstatus').textContent = 'Verifique o PC';
+  catch (e) {
+    const pinIssue = /^PIN/.test(e.message);
+    $('#cname').textContent = pinIssue ? 'PIN necessário' : 'Servidor offline';
+    $('#cstatus').textContent = pinIssue ? 'Toque aqui para inserir o PIN' : 'Verifique o PC';
     $('#liveIcon').setAttribute('class', 'ic live'); return;
   }
   const tr = s.transition;
@@ -186,8 +198,9 @@ async function refresh() {
   if (s.id !== scFor) { scFor = s.id; if (s.id) loadShortcuts(); else { shortcuts = []; renderShortcuts(); } }
   if (onStatus) onStatus();
 }
-setInterval(refresh, 2000);
-setInterval(() => { if (Date.now() < fastUntil) refresh(); }, 700);
+$('.conn').addEventListener('click', () => { if (!localStorage.getItem('pin')) { pinSnooze = 0; refresh(); } });
+setInterval(() => { if (!pinPromise) refresh(); }, 2000);
+setInterval(() => { if (Date.now() < fastUntil && !pinPromise) refresh(); }, 700);
 $('#pwr').addEventListener('click', (e) => {
   e.currentTarget.disabled = true;
   fastUntil = Date.now() + 70000; setTimeout(refresh, 400);
@@ -291,7 +304,7 @@ function openConfig(startTab = 'conn') {
     } }, h('span', { text: 'Vibração ao tocar' }), sw));
     sh.body.appendChild(btn('Esquecer PIN neste aparelho', { cls: 'btn bigbtn', onclick: async () => {
       const yes = await dialog({ title: 'Esquecer PIN?', text: 'O app vai pedir o PIN de novo na próxima ação.', ok: 'Esquecer', cancel: 'Cancelar' });
-      if (yes) { localStorage.removeItem('pin'); toast('PIN esquecido'); }
+      if (yes) { localStorage.removeItem('pin'); pinSnooze = 0; closeSheet(); refresh(); }
     } }));
     sh.body.appendChild(h('p', { class: 'muted', text: 'O servidor roda no seu PC e só funciona na mesma rede Wi-Fi. O acesso é protegido por PIN.' }));
   }
