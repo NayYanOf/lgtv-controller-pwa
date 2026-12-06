@@ -2,394 +2,111 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
-<meta name="theme-color" content="#111318">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0b0d10">
+<meta name="color-scheme" content="dark">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="styles.css">
 <title>Controle TV</title>
-<style>
-  :root { --bg:#111318; --card:#1c1f27; --btn:#2a2e39; --btn2:#353a48; --txt:#eceef3; --mut:#8b91a1; --ok:#3ecf8e; --bad:#ef5b5b; --acc:#5b8cff; }
-  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  body { margin:0; background:var(--bg); color:var(--txt); font:16px system-ui,sans-serif; display:flex; justify-content:center; }
-  main { width:100%; max-width:420px; padding:16px 16px 40px; }
-  header { display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; }
-  .status { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--mut); }
-  .dot { width:10px; height:10px; border-radius:50%; background:var(--bad); }
-  .dot.on { background:var(--ok); } .dot.pair { background:#f5b84b; }
-  button { font:inherit; color:var(--txt); background:var(--btn); border:0; border-radius:14px; min-height:52px; cursor:pointer; touch-action:manipulation; }
-  button:active { background:var(--btn2); transform:scale(.94); filter:brightness(1.35); }
-  button:disabled { opacity:.55; cursor:default; }
-  .row { display:grid; gap:10px; margin-bottom:10px; }
-  .r2 { grid-template-columns:1fr 1fr; } .r3 { grid-template-columns:repeat(3,1fr); }
-  .pwr-on { background:#1f4d3a; } .pwr-off { background:#5a2a2a; }
-  .dpad { display:grid; grid-template-columns:repeat(3,1fr); gap:10px; margin:14px 0; }
-  .dpad button { min-height:64px; font-size:22px; }
-  .dpad .ok { background:var(--acc); font-size:16px; font-weight:600; }
-  .card { background:var(--card); border-radius:16px; padding:12px; margin-top:14px; }
-  .modal { position:fixed; inset:0; background:#000a; display:flex; align-items:center; justify-content:center; padding:20px; z-index:50; }
-  .modal.hidden { display:none; }
-  .modal .box { background:var(--card); border-radius:18px; padding:18px; max-width:340px; width:100%; }
-  .modal h3 { margin:0 0 8px; font-size:17px; } .modal p { margin:0; color:var(--mut); font-size:14px; line-height:1.4; }
-  .seg { display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:10px; }
-  .seg button { min-height:38px; font-size:14px; background:#0003; }
-  .seg button.on { background:var(--acc); }
-  .hidden { display:none !important; }
-  .cardhead { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
-  .cardhead h2 { margin:0; }
-  .mini-row { display:flex; gap:6px; }
-  .mini { min-height:32px; padding:0 12px; font-size:13px; border-radius:10px; }
-  .appgrid { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; }
-  .appgrid button { min-height:56px; font-size:14px; padding:4px 6px; overflow:hidden; text-overflow:ellipsis; }
-  .appgrid.editing button { background:#5a2a2a; }
-  .picklist { display:grid; gap:6px; max-height:52vh; overflow:auto; margin-top:10px; }
-  .picklist button { min-height:44px; text-align:left; padding:0 12px; }
-  .muted { color:var(--mut); font-size:13px; margin:0; }
-  .tvrow { background:#0003; border-radius:12px; padding:10px; }
-  .tvhead { display:flex; align-items:center; gap:10px; }
-  .card h2 { font-size:13px; font-weight:600; margin:0 0 10px; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; }
-  select, input { width:100%; font:inherit; color:var(--txt); background:var(--btn); border:0; border-radius:12px; padding:14px; margin-bottom:8px; }
-  .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:12px; font-size:14px; opacity:0; transition:.2s; pointer-events:none; max-width:90%; }
-  .toast.show { opacity:1; }
-  .hidden { display:none; }
-</style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-power" viewBox="0 0 24 24"><path d="M12 2v10"/><path d="M18.4 6.6a9 9 0 1 1-12.77.04"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></symbol>
+    <symbol id="i-input" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4"/><polyline points="10 17 15 12 10 7"/><line x1="15" y1="12" x2="3" y2="12"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><polyline points="15 18 9 12 15 6"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><polyline points="9 18 15 12 9 6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-minus" viewBox="0 0 24 24"><line x1="5" y1="12" x2="19" y2="12"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></symbol>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></symbol>
+    <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></symbol>
+    <symbol id="i-terminal" viewBox="0 0 24 24"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></symbol>
+    <symbol id="i-tv" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="15" rx="2"/><polyline points="17 2 12 7 7 2"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"/></symbol>
+    <symbol id="i-backspace" viewBox="0 0 24 24"><path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z"/><line x1="18" y1="9" x2="12" y2="15"/><line x1="12" y1="9" x2="18" y2="15"/></symbol>
+    <symbol id="i-enter" viewBox="0 0 24 24"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
+    <symbol id="i-radar" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
+  </defs>
+</svg>
+
 <main>
-  <header>
-    <div class="status"><span class="dot" id="dot"></span><span id="stxt">...</span></div>
-    <button id="cfgBtn" style="min-height:40px;padding:0 14px">Config</button>
+  <header class="top">
+    <button id="pwr" class="btn round" type="button" aria-label="Ligar ou desligar" data-api="/api/power/toggle"><svg class="ic"><use href="#i-power"/></svg></button>
+    <div class="conn" aria-live="polite">
+      <div class="connname"><svg class="ic live" id="liveIcon"><use href="#i-tv"/></svg><span id="cname">Nenhuma TV</span></div>
+      <div class="cstatus" id="cstatus">...</div>
+    </div>
+    <div class="topright">
+      <button id="btnType" class="btn round sm" type="button" aria-label="Buscar / digitar na TV"><svg class="ic"><use href="#i-search"/></svg></button>
+      <button id="btnCmd" class="btn round sm" type="button" aria-label="Comando"><svg class="ic"><use href="#i-terminal"/></svg></button>
+    </div>
   </header>
 
-  <div class="row">
-    <button id="pwr" class="pwr-on" data-api="/api/power/toggle">Ligar</button>
-  </div>
-
-  <div class="dpad">
-    <button data-api="/api/key" data-body='{"name":"HOME"}'>Home</button>
-    <button data-api="/api/key" data-body='{"name":"UP"}'>&#9650;</button>
-    <button data-api="/api/key" data-body='{"name":"MENU"}'>Menu</button>
-    <button data-api="/api/key" data-body='{"name":"LEFT"}'>&#9664;</button>
-    <button class="ok" data-api="/api/key" data-body='{"name":"ENTER"}'>OK</button>
-    <button data-api="/api/key" data-body='{"name":"RIGHT"}'>&#9654;</button>
-    <button data-api="/api/key" data-body='{"name":"BACK"}'>Voltar</button>
-    <button data-api="/api/key" data-body='{"name":"DOWN"}'>&#9660;</button>
-    <button data-api="/api/key" data-body='{"name":"EXIT"}'>Sair</button>
-  </div>
-
-  <div class="row r3">
-    <button data-api="/api/volume" data-body='{"delta":-1}' data-repeat>Vol &minus;</button>
-    <button data-api="/api/mute">Mudo</button>
-    <button data-api="/api/volume" data-body='{"delta":1}' data-repeat>Vol +</button>
-  </div>
-  <div class="row r2">
-    <button data-api="/api/channel" data-body='{"dir":"down"}'>Canal &minus;</button>
-    <button data-api="/api/channel" data-body='{"dir":"up"}'>Canal +</button>
-  </div>
-
-  <form class="card" id="voiceForm">
-    <div class="seg" id="modeSeg">
-      <button type="button" data-mode="cmd" class="on">Comando</button>
-      <button type="button" data-mode="text">Digitar na TV</button>
+  <section class="mid">
+    <div class="col">
+      <button class="btn round" type="button" aria-label="Mudo" data-api="/api/mute"><svg class="ic"><use href="#i-speaker"/></svg></button>
+      <div class="pill">
+        <button class="ghost" type="button" aria-label="Volume mais" data-api="/api/volume" data-body='{"delta":1}' data-repeat><svg class="ic"><use href="#i-plus"/></svg></button>
+        <span class="plabel">Vol</span>
+        <button class="ghost" type="button" aria-label="Volume menos" data-api="/api/volume" data-body='{"delta":-1}' data-repeat><svg class="ic"><use href="#i-minus"/></svg></button>
+      </div>
     </div>
-    <div class="row" style="grid-template-columns:1fr auto;margin:0">
-      <input id="voiceTxt" autocomplete="off">
-      <button type="submit" style="padding:0 16px">Enviar</button>
-    </div>
-    <div class="row r2 hidden" id="textKeys" style="margin:8px 0 0">
-      <button type="button" id="tDel">&#9003; Apagar</button>
-      <button type="button" id="tEnter">&#8629; Enter</button>
-    </div>
-    <p id="modeHint" style="color:var(--mut);font-size:13px;margin:6px 0 0"></p>
-  </form>
 
-  <div class="card">
-    <h2>Entrada</h2>
-    <select id="inputs"><option value="">Carregar entradas...</option></select>
-  </div>
+    <button class="okbtn btn" type="button" aria-label="OK" data-api="/api/key" data-body='{"name":"ENTER"}'>OK</button>
 
-  <div class="card" id="appsCard">
+    <div class="col">
+      <button id="btnInput" class="btn round" type="button" aria-label="Escolher entrada"><svg class="ic"><use href="#i-input"/></svg></button>
+      <div class="pill">
+        <button class="ghost" type="button" aria-label="Canal mais" data-api="/api/channel" data-body='{"dir":"up"}'><svg class="ic"><use href="#i-up"/></svg></button>
+        <span class="plabel">Ch</span>
+        <button class="ghost" type="button" aria-label="Canal menos" data-api="/api/channel" data-body='{"dir":"down"}'><svg class="ic"><use href="#i-down"/></svg></button>
+      </div>
+    </div>
+  </section>
+
+  <section class="padwrap" aria-label="Setas">
+    <div class="pad">
+      <button class="btn arrow up" type="button" aria-label="Cima" data-api="/api/key" data-body='{"name":"UP"}'><svg class="ic"><use href="#i-up"/></svg></button>
+      <button class="btn arrow left" type="button" aria-label="Esquerda" data-api="/api/key" data-body='{"name":"LEFT"}'><svg class="ic"><use href="#i-left"/></svg></button>
+      <span class="padcore" aria-hidden="true"></span>
+      <button class="btn arrow right" type="button" aria-label="Direita" data-api="/api/key" data-body='{"name":"RIGHT"}'><svg class="ic"><use href="#i-right"/></svg></button>
+      <button class="btn arrow down" type="button" aria-label="Baixo" data-api="/api/key" data-body='{"name":"DOWN"}'><svg class="ic"><use href="#i-down"/></svg></button>
+    </div>
+  </section>
+
+  <section class="card" id="appsCard">
     <div class="cardhead">
-      <h2>Apps</h2>
+      <h2>Atalhos</h2>
       <div class="mini-row">
-        <button type="button" id="appsEdit" class="mini">Editar</button>
-        <button type="button" id="appsAdd" class="mini">+ Adicionar</button>
+        <button type="button" id="appsEdit" class="btn mini">Editar</button>
+        <button type="button" id="appsAdd" class="btn mini" aria-label="Adicionar atalho"><svg class="ic"><use href="#i-plus"/></svg> Adicionar</button>
       </div>
     </div>
     <div id="appsGrid" class="appgrid"></div>
-    <p id="appsEmpty" class="muted">Nenhum atalho ainda. Toque em &ldquo;+ Adicionar&rdquo; para escolher apps da TV.</p>
-  </div>
-
-  <div class="card hidden" id="cfg">
-    <h2>TVs salvas</h2>
-    <div id="saved" class="row"></div>
-    <h2>Adicionar TV</h2>
-    <button id="scan" style="width:100%;margin-bottom:10px">Buscar TVs na rede</button>
-    <div id="tvs" class="row"></div>
-    <input id="ip" inputmode="decimal" placeholder="IP da TV (ex.: 192.168.x.x)">
-    <input id="mac" placeholder="MAC da TV (para ligar)">
-    <div class="row r2">
-      <button id="saveCfg">Salvar e conectar</button>
-      <button id="detectMac">Detectar MAC</button>
-    </div>
-    <p style="color:var(--mut);font-size:13px;margin:6px 0 0">
-      Ao conectar pela primeira vez, a TV mostra um pedido de pareamento: aceite com o controle da TV.
-      Para ligar a TV, ative &ldquo;Ligar pela rede&rdquo; (Wake-on-LAN) nas configurações da TV.
-    </p>
-  </div>
+    <p id="appsEmpty" class="muted">Nenhum atalho ainda. Toque em Adicionar para escolher apps da TV.</p>
+  </section>
 </main>
-<div class="toast" id="toast"></div>
-<div class="modal hidden" id="picker" role="dialog" aria-modal="true">
-  <div class="box">
-    <h3>Apps da TV</h3>
-    <div id="pickList" class="picklist"></div>
-    <div class="row" style="margin:12px 0 0"><button id="pickClose" type="button">Fechar</button></div>
-  </div>
-</div>
-<div class="modal hidden" id="modal" role="dialog" aria-modal="true">
-  <div class="box">
-    <h3 id="mTitle">Conexão pendente</h3>
-    <p id="mText"></p>
-    <div class="row r2" style="margin:14px 0 0">
-      <button id="mClose" type="button">Fechar</button>
-      <button id="mReconnect" type="button" class="ok" style="background:var(--acc)">Reconectar</button>
-    </div>
-  </div>
-</div>
 
-<script>
-const $ = (s) => document.querySelector(s);
-const toast = (m) => { const t = $('#toast'); t.textContent = m; t.classList.add('show'); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove('show'), 2200); };
+<nav class="tabbar" aria-label="Navegação">
+  <button class="tab" type="button" data-api="/api/key" data-body='{"name":"BACK"}'><svg class="ic"><use href="#i-back"/></svg><span>Voltar</span></button>
+  <button class="tab" type="button" data-api="/api/key" data-body='{"name":"HOME"}'><svg class="ic"><use href="#i-home"/></svg><span>Home</span></button>
+  <button class="tab" type="button" data-api="/api/key" data-body='{"name":"MENU"}'><svg class="ic"><use href="#i-menu"/></svg><span>Menu</span></button>
+  <button class="tab" type="button" id="btnConfig"><svg class="ic"><use href="#i-gear"/></svg><span>Config</span></button>
+</nav>
 
-async function api(path, body, retry = true) {
-  const headers = { 'x-pin': localStorage.getItem('pin') || '' };
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  const r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({ error: 'Resposta invalida do servidor (' + r.status + ').' }));
-  if (r.status === 401 && retry) {
-    const p = prompt('PIN de acesso (mostrado no terminal do servidor):');
-    if (p) { localStorage.setItem('pin', p.trim()); return api(path, body, false); }
-  }
-  if (!r.ok) throw new Error(j.error || 'Erro');
-  return j;
-}
-// Vibracao ao tocar. Android/Chrome: navigator.vibrate (so vale depois do primeiro toque na pagina,
-// por isso ouvimos tambem touchstart e click). iPhone: o Safari nao tem vibrate; no iOS 18+ um
-// interruptor <input switch> disparado dentro do toque gera um toque haptico.
-let lastBuzz = 0;
-let hapticLabel = null;
-function buzz(p) {
-  const now = Date.now();
-  if (now - lastBuzz < 40) return;
-  lastBuzz = now;
-  try {
-    if (navigator.vibrate) { navigator.vibrate(p); return; }
-    if (!hapticLabel) {
-      hapticLabel = document.createElement('label');
-      hapticLabel.style.cssText = 'position:fixed;left:-99px;top:0;opacity:0;pointer-events:none';
-      const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', '');
-      hapticLabel.appendChild(i); document.body.appendChild(hapticLabel);
-    }
-    hapticLabel.click();
-  } catch {}
-}
-['pointerdown', 'touchstart', 'click'].forEach((ev) => document.addEventListener(ev, (e) => {
-  const btn = e.target.closest && e.target.closest('button');
-  if (btn && !btn.disabled) buzz(25);
-}, { capture: true, passive: true }));
-
-async function act(path, body) {
-  try { return await api(path, body || {}); }
-  catch (e) { buzz([30, 40, 30]); toast(e.message); }
-}
-
-// botoes
-document.querySelectorAll('button[data-api]').forEach((b) => {
-  const fire = () => act(b.dataset.api, b.dataset.body ? JSON.parse(b.dataset.body) : {});
-  if (b.hasAttribute('data-repeat')) {
-    let timer;
-    const stop = () => { clearInterval(timer); timer = null; };
-    b.addEventListener('pointerdown', (e) => { e.preventDefault(); fire(); timer = setInterval(() => { buzz(10); fire(); }, 220); });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => b.addEventListener(ev, stop));
-  } else b.addEventListener('click', fire);
-});
-
-// status
-let loadedInputs = false;
-let autoScanned = false;
-let lastNotice = null;
-let shortcuts = [];
-let editingApps = false;
-let scFor = null;
-function showModal(text) {
-  $('#mText').textContent = text + ' Toque em Reconectar para tentar de novo.';
-  $('#modal').classList.remove('hidden');
-}
-$('#mClose').addEventListener('click', () => $('#modal').classList.add('hidden'));
-$('#mReconnect').addEventListener('click', async () => {
-  const r = await act('/api/reconnect');
-  if (r) { toast('Reconectando...'); $('#modal').classList.add('hidden'); }
-});
-let fastUntil = 0;
-let askedName = null;
-const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
-
-async function renderTvs() {
-  let r; try { r = await api('/api/tvs'); } catch { return; }
-  const box = $('#saved'); box.innerHTML = '';
-  if (!r.tvs.length) { box.appendChild(el('p', 'Nenhuma TV salva.', 'muted')); return; }
-  r.tvs.forEach((t) => {
-    const card = el('div', undefined, 'tvrow');
-    const head = el('div', undefined, 'tvhead');
-    head.appendChild(el('span', undefined, 'dot' + (t.connected ? ' on' : t.active && !t.paired ? ' pair' : '')));
-    const info = el('div'); info.appendChild(el('strong', t.name)); info.appendChild(el('div', t.ip + (t.active ? (t.connected ? ' · conectada' : ' · ativa') : ''), 'muted'));
-    head.appendChild(info); card.appendChild(head);
-    const acts = el('div', undefined, 'row r3'); acts.style.margin = '8px 0 0';
-    const bEdit = el('button', 'Editar'); bEdit.type = 'button';
-    bEdit.addEventListener('click', async () => {
-      const name = prompt('Nome da TV:', t.name); if (name === null) return;
-      const ip = prompt('IP da TV:', t.ip); if (ip === null) return;
-      const ok = await act('/api/tvs/edit', { id: t.id, name, ip }); if (ok) { toast('TV atualizada'); renderTvs(); }
-    });
-    const bConn = el('button', 'Reconectar'); bConn.type = 'button';
-    bConn.addEventListener('click', async () => { const ok = await act('/api/tvs/connect', { id: t.id }); if (ok) { toast('Conectando...'); setTimeout(renderTvs, 500); } });
-    const bDel = el('button', 'Remover'); bDel.type = 'button'; bDel.className = 'pwr-off';
-    bDel.addEventListener('click', async () => {
-      if (!confirm('Remover "' + t.name + '"? O pareamento será apagado.')) return;
-      const ok = await act('/api/tvs/remove', { id: t.id }); if (ok) { toast('TV removida'); renderTvs(); }
-    });
-    acts.append(bEdit, bConn, bDel); card.appendChild(acts); box.appendChild(card);
-  });
-}
-async function refresh() {
-  try {
-    const s = await api('/api/status');
-    $('#dot').className = 'dot' + (s.connected ? ' on' : s.pairing ? ' pair' : '');
-    $('#stxt').textContent = s.connected ? 'Conectado' : s.pairing ? 'Aceite o pareamento na TV' : (s.error || 'Desconectado');
-    if (document.activeElement !== $('#ip')) $('#ip').value = s.ip || '';
-    if (document.activeElement !== $('#mac')) $('#mac').value = s.mac || '';
-    const pw = $('#pwr');
-    pw.disabled = !!s.transition;
-    pw.textContent = s.transition === 'off' ? 'Desligando...' : s.transition === 'on' ? 'Ligando...' : s.connected ? 'Desligar' : 'Ligar';
-    pw.className = s.transition === 'on' || (!s.transition && !s.connected) ? 'pwr-on' : 'pwr-off';
-    if (s.notice && s.notice.ts !== lastNotice) {
-      if (lastNotice !== null) { if (s.notice.action === 'reconnect') showModal(s.notice.text); else toast(s.notice.text); }
-      lastNotice = s.notice.ts;
-    }
-    else if (!s.notice && lastNotice === null) lastNotice = 0;
-    $('#stxt').textContent = (s.name && s.connected ? s.name + ' · ' : '') + $('#stxt').textContent;
-    if (s.connected && s.needsName && askedName !== s.id) {
-      askedName = s.id;
-      const name = prompt('TV conectada! Dê um nome para ela:', s.name || 'TV LG');
-      await act('/api/tvs/rename', { id: s.id, name: (name && name.trim()) || s.name || 'TV LG' });
-      renderTvs();
-    }
-    if (!$('#cfg').classList.contains('hidden')) renderTvs();
-    if (s.id !== scFor) { scFor = s.id; if (s.id) loadShortcuts(); else { shortcuts = []; renderShortcuts(); } }
-    if (!s.ip && !autoScanned) { autoScanned = true; $('#cfg').classList.remove('hidden'); scan(); }
-    if (s.connected && !loadedInputs) {
-      loadedInputs = true;
-      const r = await api('/api/inputs').catch(() => ({ inputs: [] }));
-      $('#inputs').innerHTML = '<option value="">Escolher entrada...</option>' + r.inputs.map((i) => `<option value="${i.id}">${i.label || i.id}</option>`).join('');
-    }
-    if (!s.connected) loadedInputs = false;
-  } catch { $('#dot').className = 'dot'; $('#stxt').textContent = 'Servidor offline'; }
-}
-setInterval(refresh, 2000); refresh();
-setInterval(() => { if (Date.now() < fastUntil) refresh(); }, 700);
-$('#pwr').addEventListener('click', (e) => {
-  e.currentTarget.disabled = true; e.currentTarget.textContent = 'Aguarde...';
-  fastUntil = Date.now() + 70000; setTimeout(refresh, 400);
-});
-
-$('#inputs').addEventListener('change', (e) => { if (e.target.value) act('/api/input', { id: e.target.value }); });
-async function scan() {
-  const box = $('#tvs'); box.innerHTML = '<p style="color:var(--mut);margin:0">Buscando...</p>';
-  const r = await act('/api/discover');
-  const tvs = (r && r.tvs) || [];
-  box.innerHTML = tvs.length ? '' : '<p style="color:var(--mut);margin:0">Nenhuma TV encontrada. A TV está ligada e na mesma rede? Informe o IP manualmente.</p>';
-  tvs.forEach((t) => {
-    const b = document.createElement('button'); b.textContent = t.name + ' (' + t.ip + ')';
-    b.addEventListener('click', async () => {
-      $('#ip').value = t.ip;
-      const ok = await act('/api/config', { ip: t.ip, uuid: t.uuid, name: t.name });
-      if (ok) { toast('Aceite o pedido na TV com o controle'); $('#cfg').classList.add('hidden'); }
-    });
-    box.appendChild(b);
-  });
-}
-// ---- atalhos de apps
-function renderShortcuts() {
-  const grid = $('#appsGrid'); grid.innerHTML = '';
-  grid.classList.toggle('editing', editingApps);
-  $('#appsEmpty').classList.toggle('hidden', shortcuts.length > 0);
-  $('#appsEdit').textContent = editingApps ? 'Concluir' : 'Editar';
-  shortcuts.forEach((a) => {
-    const b = el('button', (editingApps ? '✕ ' : '') + a.title); b.type = 'button';
-    b.addEventListener('click', async () => {
-      if (editingApps) {
-        const r = await act('/api/shortcuts/remove', { id: a.id });
-        if (r) { shortcuts = r.shortcuts; if (!shortcuts.length) editingApps = false; renderShortcuts(); }
-      } else {
-        const r = await act('/api/launch', { id: a.id }); if (r) toast('Abrindo ' + a.title);
-      }
-    });
-    grid.appendChild(b);
-  });
-}
-async function loadShortcuts() {
-  try { const r = await api('/api/shortcuts'); shortcuts = r.shortcuts; renderShortcuts(); } catch {}
-}
-$('#appsEdit').addEventListener('click', () => { editingApps = !editingApps; renderShortcuts(); });
-$('#appsAdd').addEventListener('click', async () => {
-  const list = $('#pickList'); list.innerHTML = ''; list.appendChild(el('p', 'Carregando...', 'muted'));
-  $('#picker').classList.remove('hidden');
-  let r = null; let msg = '';
-  try { r = await api('/api/apps'); } catch (e) { msg = e.message; }
-  list.innerHTML = '';
-  if (!r) { list.appendChild(el('p', 'Não foi possível listar os apps. ' + (msg || 'A TV está conectada?'), 'muted')); return; }
-  r.apps.slice().sort((x, y) => x.title.localeCompare(y.title)).forEach((a) => {
-    const have = () => shortcuts.some((x) => x.id === a.id);
-    const b = el('button', a.title + (have() ? '  ✓' : '')); b.type = 'button'; b.disabled = have();
-    b.addEventListener('click', async () => {
-      const ok = await act('/api/shortcuts/add', { id: a.id, title: a.title });
-      if (ok) { shortcuts = ok.shortcuts; b.textContent = a.title + '  ✓'; b.disabled = true; renderShortcuts(); }
-    });
-    list.appendChild(b);
-  });
-});
-$('#pickClose').addEventListener('click', () => $('#picker').classList.add('hidden'));
-$('#scan').addEventListener('click', scan);
-let mode = localStorage.getItem('mode') === 'text' ? 'text' : 'cmd';
-function applyMode() {
-  document.querySelectorAll('#modeSeg button').forEach((b) => b.classList.toggle('on', b.dataset.mode === mode));
-  $('#voiceTxt').placeholder = mode === 'text' ? 'Texto para o campo aberto na TV' : 'Ex.: volume 20, mudo, HDMI 1';
-  $('#textKeys').classList.toggle('hidden', mode !== 'text');
-  $('#modeHint').textContent = mode === 'text'
-    ? 'Abra um campo de texto na TV (ex.: busca) antes de enviar.'
-    : 'Para ditar, use o microfone do teclado do celular.';
-}
-document.querySelectorAll('#modeSeg button').forEach((b) => b.addEventListener('click', () => {
-  mode = b.dataset.mode; localStorage.setItem('mode', mode); applyMode(); $('#voiceTxt').focus();
-}));
-applyMode();
-$('#tDel').addEventListener('click', () => act('/api/text', { action: 'delete', count: 1 }));
-$('#tEnter').addEventListener('click', () => act('/api/text', { action: 'enter' }));
-$('#voiceForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const text = $('#voiceTxt').value.trim();
-  if (!text) return;
-  if (mode === 'text') {
-    const r = await act('/api/text', { text: $('#voiceTxt').value });
-    if (r) { toast('Texto enviado'); $('#voiceTxt').value = ''; }
-    return;
-  }
-  const r = await act('/api/voice', { text });
-  if (r) { toast(r.message); $('#voiceTxt').value = ''; }
-});
-$('#cfgBtn').addEventListener('click', () => { $('#cfg').classList.toggle('hidden'); renderTvs(); });
-$('#saveCfg').addEventListener('click', async () => { const r = await act('/api/config', { ip: $('#ip').value, mac: $('#mac').value }); if (r) toast('Conectando...'); });
-$('#detectMac').addEventListener('click', async () => { const r = await act('/api/detect-mac'); if (r) { $('#mac').value = r.mac; toast('MAC: ' + r.mac); } });
-
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-</script>
+<div id="layer"></div>
+<div id="dlayer"></div>
+<div class="toast" id="toast" role="status"></div>
+<script src="app.js"></script>
 </body>
 </html>
