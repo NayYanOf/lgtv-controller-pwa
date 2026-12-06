@@ -118,12 +118,30 @@ async function api(path, body, retry = true) {
   if (!r.ok) throw new Error(j.error || 'Erro');
   return j;
 }
-// Vibracao ao tocar (Android/Chrome). O iPhone (Safari) nao suporta a API: la vale so o efeito visual.
-const buzz = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch {} };
-document.addEventListener('pointerdown', (e) => {
-  const b = e.target.closest && e.target.closest('button');
-  if (b && !b.disabled) buzz(20);
-}, true);
+// Vibracao ao tocar. Android/Chrome: navigator.vibrate (so vale depois do primeiro toque na pagina,
+// por isso ouvimos tambem touchstart e click). iPhone: o Safari nao tem vibrate; no iOS 18+ um
+// interruptor <input switch> disparado dentro do toque gera um toque haptico.
+let lastBuzz = 0;
+let hapticLabel = null;
+function buzz(p) {
+  const now = Date.now();
+  if (now - lastBuzz < 40) return;
+  lastBuzz = now;
+  try {
+    if (navigator.vibrate) { navigator.vibrate(p); return; }
+    if (!hapticLabel) {
+      hapticLabel = document.createElement('label');
+      hapticLabel.style.cssText = 'position:fixed;left:-99px;top:0;opacity:0;pointer-events:none';
+      const i = document.createElement('input'); i.type = 'checkbox'; i.setAttribute('switch', '');
+      hapticLabel.appendChild(i); document.body.appendChild(hapticLabel);
+    }
+    hapticLabel.click();
+  } catch {}
+}
+['pointerdown', 'touchstart', 'click'].forEach((ev) => document.addEventListener(ev, (e) => {
+  const btn = e.target.closest && e.target.closest('button');
+  if (btn && !btn.disabled) buzz(25);
+}, { capture: true, passive: true }));
 
 async function act(path, body) {
   try { return await api(path, body || {}); }
