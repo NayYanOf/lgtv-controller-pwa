@@ -70,6 +70,7 @@ function disconnect() {
   pointerSock = null;
   if (tv) { try { tv.disconnect(); } catch {} tv = null; }
   state = { connected: false, pairing: false, error: null };
+  nowOn = { volume: null, muted: null, appId: null, channel: null };
 }
 
 function connect() {
@@ -91,6 +92,8 @@ function connect() {
     if (!live()) return;
     state.connected = true; state.pairing = false; state.error = null;
     if (transition && transition.kind === 'on') transition = null;
+    subscribeLive(me, live);
+    loadApps();
     const rec = store.tvs.find((x) => x.id === id);
     if (rec && !rec.mac) detectMac(rec.ip).then((mac) => patchTv(id, { mac })).catch(() => {});
   });
@@ -116,6 +119,71 @@ function pressButton(name) {
       sock.on && sock.on('close', () => { pointerSock = null; });
       send(sock);
     });
+  });
+}
+
+// ------------------------------------------------- o que a TV esta exibindo (assinaturas SSAP)
+let nowOn = { volume: null, muted: null, appId: null, channel: null };
+let appIcons = new Map(); // id -> { title, icon }
+
+async function loadApps() {
+  try {
+    const r = await request('ssap://com.webos.applicationManager/listLaunchPoints');
+    appIcons = new Map((r.launchPoints || []).map((a) => [a.id, { title: a.title, icon: a.largeIcon || a.mediumLargeIcon || a.icon || '' }]));
+  } catch {}
+}
+
+const SYSTEM_APPS = {
+  'com.webos.app.livetv': 'TV ao vivo', 'com.webos.app.home': 'Início', 'com.webos.app.tvguide': 'Guia de TV',
+  'com.webos.app.settings': 'Configurações', 'com.webos.app.inputmgr': 'Entradas', 'com.webos.app.discovery': 'Descobrir',
+  'com.webos.app.screensaver': 'Protetor de tela',
+};
+function appTitle(id) {
+  if (!id) return null;
+  const a = appIcons.get(id);
+  if (a && a.title) return a.title;
+  const hd = /^com\.webos\.app\.hdmi(\d)$/.exec(id);
+  if (hd) return 'HDMI ' + hd[1];
+  return SYSTEM_APPS[id] || id;
+}
+
+function subscribeLive(me, isCurrent) {
+  me.subscribe('ssap://audio/getStatus', (err, r) => {
+    if (!isCurrent() || err || !r) return;
+    if (typeof r.volume === 'number') nowOn.volume = r.volume;
+    if (typeof r.mute === 'boolean') nowOn.muted = r.mute;
+    else if (typeof r.muted === 'boolean') nowOn.muted = r.muted;
+  });
+  me.subscribe('ssap://com.webos.applicationManager/getForegroundAppInfo', (err, r) => {
+    if (!isCurrent() || err || !r) return;
+    nowOn.appId = r.appId || null;
+  });
+  me.subscribe('ssap://tv/getCurrentChannel', (err, r) => {
+    if (!isCurrent()) return;
+    nowOn.channel = !err && r && r.channelNumber ? { number: r.channelNumber, name: r.channelName || '' } : null;
+  });
+}
+
+function liveStatus() {
+  if (!state.connected) return null;
+  const onTv = nowOn.appId === 'com.webos.app.livetv';
+  return {
+    volume: nowOn.volume, muted: nowOn.muted, appId: nowOn.appId, appTitle: appTitle(nowOn.appId),
+    channel: onTv ? nowOn.channel : null,
+  };
+}
+
+function httpGetBuffer(url, ms = 4000) {
+  return new Promise((resolve, reject) => {
+    const r = http.get(url, { timeout: ms }, (res) => {
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('Icone indisponivel.')); }
+      const chunks = []; let size = 0;
+      res.on('data', (c) => { size += c.length; if (size > 2e6) { r.destroy(); reject(new Error('Icone grande demais.')); } else chunks.push(c); });
+      res.on('end', () => resolve({ type: res.headers['content-type'] || 'image/png', buf: Buffer.concat(chunks) }));
+      res.on('error', reject);
+    });
+    r.on('timeout', () => { r.destroy(); reject(new Error('Icone indisponivel.')); });
+    r.on('error', reject);
   });
 }
 
@@ -277,7 +345,7 @@ function discoverTvs(ms = 3000) {
 const routes = {
   'GET /api/status': async () => {
     const t = cur();
-    return { ...state, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false, transition: transition ? transition.kind : null, notice };
+    return { ...state, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false, transition: transition ? transition.kind : null, notice, live: liveStatus() };
   },
   'GET /api/tvs': async () => ({
     tvs: store.tvs.map((t) => ({ id: t.id, name: t.name, ip: t.ip, paired: !!t.clientKey, active: t.id === store.active, connected: t.id === store.active && state.connected })),
@@ -413,8 +481,18 @@ const routes = {
     return { inputs: (r.devices || []).map((d) => ({ id: d.id, label: d.label })) };
   },
   'POST /api/input': async (b) => { await request('ssap://tv/switchInput', { inputId: String(b.id) }); return { ok: true }; },
+  'GET /api/icon': async (b, q) => {
+    const id = String(q.get('id') || '');
+    if (!appIcons.size) await loadApps();
+    const a = appIcons.get(id);
+    if (!a || !a.icon) throw new Error('Sem icone.');
+    const u = new URL(a.icon);
+    if (u.hostname !== cur().ip) throw new Error('Icone invalido.');
+    return { __raw: await httpGetBuffer(a.icon) };
+  },
   'GET /api/apps': async () => {
     const r = await request('ssap://com.webos.applicationManager/listLaunchPoints');
+    appIcons = new Map((r.launchPoints || []).map((a) => [a.id, { title: a.title, icon: a.largeIcon || a.mediumLargeIcon || a.icon || '' }]));
     return { apps: (r.launchPoints || []).map((a) => ({ id: a.id, title: a.title })) };
   },
   // Atalhos de apps: escolhidos pelo usuario, guardados por TV no config.json
@@ -463,7 +541,11 @@ http.createServer(async (req, res) => {
       return res.end(JSON.stringify({ error: auth === 'locked' ? 'Muitas tentativas. Aguarde 1 minuto.' : 'PIN invalido.', auth: auth === 'bad' }));
     }
     try {
-      const out = await handler(await readBody(req));
+      const out = await handler(await readBody(req), url.searchParams);
+      if (out && out.__raw) {
+        res.writeHead(200, { 'Content-Type': out.__raw.type, 'Cache-Control': 'private, max-age=86400' });
+        return res.end(out.__raw.buf);
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
     } catch (e) {
       res.writeHead(400, { 'Content-Type': 'application/json' }); res.end(JSON.stringify({ error: e.message || String(e) }));

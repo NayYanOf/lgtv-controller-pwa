@@ -36,6 +36,7 @@
     <symbol id="i-enter" viewBox="0 0 24 24"><polyline points="9 10 4 15 9 20"/><path d="M20 4v7a4 4 0 0 1-4 4H4"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><polygon points="7 4 20 12 7 20 7 4" fill="currentColor"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="4" width="4" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="4" height="16" rx="1" fill="currentColor"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 24 24"><path d="M11 5 6 9H2v6h4l5 4V5z"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><polyline points="20 6 9 17 4 12"/></symbol>
     <symbol id="i-radar" viewBox="0 0 24 24"><path d="M5 12.55a11 11 0 0 1 14.08 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><line x1="12" y1="20" x2="12.01" y2="20"/></symbol>
   </defs>
@@ -44,8 +45,8 @@
 <main>
   <header class="top">
     <button id="pwr" class="btn round" type="button" aria-label="Ligar ou desligar" data-api="/api/power/toggle"><svg class="ic"><use href="#i-power"/></svg></button>
-    <div class="conn" aria-live="polite">
-      <div class="connname"><svg class="ic live" id="liveIcon"><use href="#i-tv"/></svg><span id="cname">Nenhuma TV</span></div>
+    <div class="conn" id="connBtn" role="button" tabindex="0" aria-label="Ver o que está passando na TV" aria-live="polite">
+      <div class="connname"><svg class="ic live" id="liveIcon"><use href="#i-tv"/></svg><span id="cname">Nenhuma TV</span><svg class="ic chev"><use href="#i-down"/></svg></div>
       <div class="cstatus" id="cstatus">...</div>
     </div>
     <div class="topright">
@@ -56,10 +57,10 @@
 
   <section class="mid">
     <div class="col">
-      <button class="btn round" type="button" aria-label="Mudo" data-api="/api/mute"><svg class="ic"><use href="#i-speaker"/></svg></button>
+      <button id="btnMute" class="btn round" type="button" aria-label="Mudo" data-api="/api/mute"><svg class="ic"><use id="muteUse" href="#i-speaker"/></svg></button>
       <div class="pill">
         <button class="ghost" type="button" aria-label="Volume mais" data-api="/api/volume" data-body='{"delta":1}' data-repeat><svg class="ic"><use href="#i-plus"/></svg></button>
-        <span class="plabel">Vol</span>
+        <div class="pcenter"><span class="plabel">Vol</span><span class="pval" id="volVal">&ndash;</span></div>
         <button class="ghost" type="button" aria-label="Volume menos" data-api="/api/volume" data-body='{"delta":-1}' data-repeat><svg class="ic"><use href="#i-minus"/></svg></button>
       </div>
     </div>
@@ -77,7 +78,7 @@
       <button id="btnInput" class="btn round" type="button" aria-label="Escolher entrada"><svg class="ic"><use href="#i-input"/></svg></button>
       <div class="pill">
         <button class="ghost" type="button" aria-label="Canal mais" data-api="/api/channel" data-body='{"dir":"up"}'><svg class="ic"><use href="#i-up"/></svg></button>
-        <span class="plabel">Ch</span>
+        <div class="pcenter"><span class="plabel">Ch</span><span class="pval" id="chVal">0</span></div>
         <button class="ghost" type="button" aria-label="Canal menos" data-api="/api/channel" data-body='{"dir":"down"}'><svg class="ic"><use href="#i-down"/></svg></button>
       </div>
     </div>

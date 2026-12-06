@@ -10,6 +10,8 @@ Atalhos de apps: no cartão "Apps", use "+ Adicionar" para escolher apps instala
 
 Pausar/reproduzir: segure o botão OK por meio segundo. Um anel se completa, o OK vira o ícone de pausa ou play e o comando é enviado; um toque curto continua sendo OK. Também funciona no campo Comando ("pausar", "play").
 
+Estado ao vivo: o volume aparece sob "Vol", o canal sob "Ch" (0 quando não há canal) e o ícone de mudo mostra o estado atual. Tocar no nome da TV no topo abre "Na TV agora" (app em exibição, volume e canal). Os atalhos de apps mostram o ícone do app (o nome aparece enquanto a imagem carrega).
+
 Funções: setas, OK, Voltar, Home, Menu, Sair; volume (repete ao segurar) e mudo; canal +/-; troca de entrada; ligar (Wake-on-LAN) e desligar.
 
 ## Uso

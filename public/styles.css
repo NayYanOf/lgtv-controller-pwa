@@ -68,6 +68,12 @@ button:disabled { opacity: .5; cursor: default; }
 }
 .pill .ghost { width: 60px; height: 70px; }
 .plabel { color: var(--mut); font-size: 14px; letter-spacing: .04em; }
+.pcenter { display: grid; justify-items: center; gap: 1px; }
+.pval { font-size: 22px; font-weight: 650; color: var(--txt); font-variant-numeric: tabular-nums; min-width: 3ch; text-align: center; line-height: 1.1; }
+#btnMute.muted { color: var(--bad); }
+.conn { cursor: pointer; border-radius: 14px; padding: 2px 4px; transition: background .18s; }
+.conn:active { background: #ffffff0a; }
+.chev { width: 14px !important; height: 14px !important; opacity: .7; }
 .okbtn {
   justify-self: center; width: 132px; height: 132px; border-radius: 50%;
   font-size: 22px; font-weight: 700; letter-spacing: .06em; color: var(--acc);
@@ -102,8 +108,23 @@ button:disabled { opacity: .5; cursor: default; }
 .mini { min-height: 34px; padding: 0 12px; font-size: 13px; border-radius: 12px; }
 .mini .ic { width: 15px; height: 15px; }
 .appgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-.appgrid .btn { min-height: 60px; font-size: 14px; padding: 6px 8px; border-radius: 16px; text-align: center; overflow: hidden; }
+.appgrid .btn { position: relative; min-height: 64px; font-size: 14px; padding: 6px 8px; border-radius: 16px; text-align: center; overflow: hidden; }
 .appgrid.editing .btn { color: var(--bad); }
+.appgrid.editing .btn::after { content: "\2715"; position: absolute; top: 5px; right: 8px; font-size: 11px; color: var(--bad); }
+.appgrid .btn img { width: 46px; height: 46px; border-radius: 12px; object-fit: cover; pointer-events: none; display: block; }
+.appgrid.editing .btn img { opacity: .55; }
+.now { display: grid; gap: 14px; }
+.nowapp { display: flex; align-items: center; gap: 14px; }
+.nowicon { width: 64px; height: 64px; border-radius: 16px; background: #12151a; box-shadow: 0 0 0 1px #ffffff0a; display: flex; align-items: center; justify-content: center; overflow: hidden; flex: none; color: var(--mut); }
+.nowicon img { width: 100%; height: 100%; object-fit: cover; }
+.nowicon .ic { width: 28px; height: 28px; }
+.nowapp strong { font-size: 18px; display: block; }
+.nowrow { display: grid; gap: 8px; }
+.nowrow .lab { display: flex; justify-content: space-between; align-items: baseline; font-size: 13px; color: var(--mut); }
+.nowrow .val { font-size: 20px; font-weight: 650; color: var(--txt); font-variant-numeric: tabular-nums; }
+.vbar { height: 8px; border-radius: 4px; background: #0f1216; box-shadow: 0 0 0 1px #ffffff0a; overflow: hidden; }
+.vbar i { display: block; height: 100%; background: var(--acc); box-shadow: 0 0 10px var(--glow); border-radius: 4px; transition: width .25s; }
+.vbar.muted i { background: var(--bad); box-shadow: none; opacity: .5; }
 
 /* ---------- barra fixa inferior ---------- */
 .tabbar {

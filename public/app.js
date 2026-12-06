@@ -143,7 +143,10 @@ async function act(path, body) {
 
 // ---------------------------------------------------------------- botoes do controle
 document.querySelectorAll('button[data-api]').forEach((b) => {
-  const fire = () => act(b.dataset.api, b.dataset.body ? JSON.parse(b.dataset.body) : {});
+  const fire = () => act(b.dataset.api, b.dataset.body ? JSON.parse(b.dataset.body) : {}).then((r) => {
+    if (/^\/api\/(volume|mute)/.test(b.dataset.api) && !quickT) quickT = setTimeout(() => { quickT = null; refresh(); }, 250);
+    return r;
+  });
   if (b.hasAttribute('data-repeat')) {
     let timer;
     const stop = () => { clearInterval(timer); timer = null; };
@@ -185,6 +188,8 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
 
 // ---------------------------------------------------------------- estado
 let lastNotice = null;
+let lastStatus = null;
+let quickT = null;
 let askedName = null;
 let configOpened = false;
 let fastUntil = 0;
@@ -202,6 +207,14 @@ async function refresh() {
     $('#cstatus').textContent = pinIssue ? 'Toque aqui para inserir o PIN' : 'Verifique o PC';
     $('#liveIcon').setAttribute('class', 'ic live'); return;
   }
+  lastStatus = s;
+  const L = s.connected && s.live ? s.live : null;
+  $('#volVal').textContent = L && typeof L.volume === 'number' ? L.volume : '\u2013';
+  $('#chVal').textContent = L && L.channel ? L.channel.number : '0';
+  const muted = !!(L && L.muted);
+  $('#muteUse').setAttribute('href', muted ? '#i-muted' : '#i-speaker');
+  $('#btnMute').classList.toggle('muted', muted);
+  $('#btnMute').setAttribute('aria-label', muted ? 'Ativar o som' : 'Mudo');
   const tr = s.transition;
   $('#cname').textContent = s.name || s.ip || 'Nenhuma TV';
   $('#cstatus').textContent = tr === 'off' ? 'Desligando...' : tr === 'on' ? 'Ligando...'
@@ -229,7 +242,11 @@ async function refresh() {
   if (s.id !== scFor) { scFor = s.id; if (s.id) loadShortcuts(); else { shortcuts = []; renderShortcuts(); } }
   if (onStatus) onStatus();
 }
-$('.conn').addEventListener('click', () => { if (!localStorage.getItem('pin')) { pinSnooze = 0; refresh(); } });
+$('#connBtn').addEventListener('click', () => {
+  if (!localStorage.getItem('pin')) { pinSnooze = 0; refresh(); return; }
+  openNow();
+});
+$('#connBtn').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('#connBtn').click(); } });
 setInterval(() => { if (!pinPromise) refresh(); }, 2000);
 setInterval(() => { if (Date.now() < fastUntil && !pinPromise) refresh(); }, 700);
 $('#pwr').addEventListener('click', (e) => {
@@ -396,6 +413,59 @@ $('#btnInput').addEventListener('click', async () => {
   } })));
 });
 
+// ---------------------------------------------------------------- icones dos apps (com PIN, em blob)
+const iconCache = new Map();
+function appIcon(id) {
+  if (!iconCache.has(id)) {
+    iconCache.set(id, (async () => {
+      try {
+        const r = await fetch('/api/icon?id=' + encodeURIComponent(id), { headers: { 'x-pin': localStorage.getItem('pin') || '' } });
+        if (!r.ok) return null;
+        return URL.createObjectURL(await r.blob());
+      } catch { return null; }
+    })().then((u) => { if (!u) iconCache.delete(id); return u; }));
+  }
+  return iconCache.get(id);
+}
+function iconInto(node, id, title, size) {
+  appIcon(id).then((u) => {
+    if (!u || !node.isConnected) return;
+    const img = h('img', { src: u, alt: title, draggable: 'false' });
+    img.addEventListener('error', () => { iconCache.delete(id); });
+    node.replaceChildren(img);
+  });
+}
+
+// ---------------------------------------------------------------- O que esta na TV (clicar no nome da TV)
+function openNow() {
+  const sh = openSheet('Na TV agora');
+  let sig = '';
+  const draw = () => {
+    const s = lastStatus;
+    const next = JSON.stringify([s && s.connected, s && s.live, s && s.name, s && s.ip, s && s.transition]);
+    if (next === sig) return;
+    sig = next;
+    sh.body.innerHTML = '';
+    if (!s || !s.connected || !s.live) {
+      sh.body.appendChild(h('div', { class: 'empty' }, ic('tv', 'big'), h('p', { class: 'muted', text: s && s.transition ? 'A TV está mudando de estado...' : 'A TV não está conectada.' })));
+      return;
+    }
+    const L = s.live;
+    const iconBox = h('div', { class: 'nowicon' }, ic('tv'));
+    if (L.appId) iconInto(iconBox, L.appId, L.appTitle || '');
+    const vol = typeof L.volume === 'number' ? L.volume : null;
+    sh.body.appendChild(h('div', { class: 'now' },
+      h('div', { class: 'nowapp' }, iconBox, h('div', {}, h('strong', { text: L.appTitle || 'Sem aplicativo' }), h('span', { class: 'muted', text: 'Em exibição agora' }))),
+      h('div', { class: 'nowrow' },
+        h('div', { class: 'lab' }, h('span', { text: L.muted ? 'Volume (mudo)' : 'Volume' }), h('span', { class: 'val', text: vol === null ? '\u2013' : String(vol) })),
+        h('div', { class: 'vbar' + (L.muted ? ' muted' : '') }, h('i', { style: 'width:' + (vol === null ? 0 : Math.min(vol, 100)) + '%' }))),
+      L.channel ? h('div', { class: 'nowrow' }, h('div', { class: 'lab' }, h('span', { text: 'Canal' }), h('span', { class: 'val', text: L.channel.number + (L.channel.name ? ' \u00b7 ' + L.channel.name : '') }))) : null,
+      h('p', { class: 'muted', text: (s.name || 'TV') + ' \u00b7 ' + (s.ip || '') })));
+  };
+  onStatus = draw;
+  draw();
+}
+
 // ---------------------------------------------------------------- Atalhos de apps
 function renderShortcuts() {
   const grid = $('#appsGrid'); grid.innerHTML = '';
@@ -404,12 +474,14 @@ function renderShortcuts() {
   $('#appsEdit').textContent = editingApps ? 'Concluir' : 'Editar';
   $('#appsEdit').classList.toggle('hidden', !shortcuts.length);
   shortcuts.forEach((a) => {
-    grid.appendChild(h('button', { class: 'btn', type: 'button', onclick: async () => {
+    const sb = h('button', { class: 'btn', type: 'button', title: a.title, 'aria-label': a.title, onclick: async () => {
       if (editingApps) {
         const r = await act('/api/shortcuts/remove', { id: a.id });
         if (r) { shortcuts = r.shortcuts; if (!shortcuts.length) editingApps = false; renderShortcuts(); }
       } else if (await act('/api/launch', { id: a.id })) toast('Abrindo ' + a.title);
-    } }, (editingApps ? '✕ ' : '') + a.title));
+    } }, a.title);
+    grid.appendChild(sb);
+    iconInto(sb, a.id, a.title);
   });
 }
 async function loadShortcuts() {
