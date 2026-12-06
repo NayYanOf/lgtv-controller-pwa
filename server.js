@@ -14,20 +14,37 @@ const CONFIG_PATH = path.join(__dirname, 'config.json'); // ip, mac, clientKey (
 const PUBLIC_DIR = path.join(__dirname, 'public');
 
 // ------------------------------------------------------------------ config
-function loadConfig() {
-  try { return JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { return {}; }
+// config.json: { pin, active, tvs: [{ id, ip, mac, clientKey, name, uuid, named }] }
+function readStore() {
+  let st;
+  try { st = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8')); } catch { st = {}; }
+  if (!Array.isArray(st.tvs)) { // migra o formato antigo (uma TV so)
+    st.tvs = [];
+    if (st.ip) {
+      const id = st.uuid || st.ip;
+      st.tvs.push({ id, ip: st.ip, mac: st.mac, clientKey: st.clientKey, name: st.name || 'TV LG', uuid: st.uuid, named: true });
+      st.active = id;
+    }
+    for (const k of ['ip', 'mac', 'clientKey', 'name', 'uuid']) delete st[k];
+  }
+  return st;
 }
-function saveConfig(patch) {
-  const cfg = Object.assign(loadConfig(), patch);
-  fs.writeFileSync(CONFIG_PATH, JSON.stringify(cfg, null, 2));
-  return cfg;
+let store = readStore();
+function persist() { fs.writeFileSync(CONFIG_PATH, JSON.stringify(store, null, 2)); }
+const cur = () => store.tvs.find((t) => t.id === store.active) || {};
+function patchTv(id, patch) {
+  const t = store.tvs.find((x) => x.id === id);
+  if (t) { Object.assign(t, patch); persist(); }
+  return t;
 }
-let config = loadConfig();
-if (process.env.TV_IP) config.ip = process.env.TV_IP;
+if (process.env.TV_IP && !store.tvs.some((t) => t.ip === process.env.TV_IP)) {
+  store.tvs.push({ id: process.env.TV_IP, ip: process.env.TV_IP, name: 'TV LG', named: true });
+  store.active = process.env.TV_IP;
+}
 
 // PIN de acesso: env PIN, ou o salvo em config.json, ou um novo de 6 digitos gerado na primeira execucao.
-if (!process.env.PIN && !config.pin) config = saveConfig({ pin: String(require('crypto').randomInt(0, 1e6)).padStart(6, '0') });
-const getPin = () => String(process.env.PIN || config.pin);
+if (!process.env.PIN && !store.pin) { store.pin = String(require('crypto').randomInt(0, 1e6)).padStart(6, '0'); persist(); }
+const getPin = () => String(process.env.PIN || store.pin);
 const fails = new Map(); // ip -> { n, until }
 function pinOk(req) {
   const ip = req.socket.remoteAddress;
@@ -55,21 +72,27 @@ function disconnect() {
 
 function connect() {
   disconnect();
-  if (!config.ip) { state.error = 'Configure o IP da TV.'; return; }
-  tv = lgtv2({
-    url: `ws://${config.ip}:3000`,
+  const id = store.active;
+  const t = cur();
+  if (!t.ip) { state.error = 'Configure o IP da TV.'; return; }
+  const me = lgtv2({
+    url: 'ws://' + t.ip + ':3000',
     timeout: 5000,
     reconnect: 3000,
-    clientKey: config.clientKey,
-    saveKey: (key, cb) => { config = saveConfig({ clientKey: key }); cb && cb(); },
+    clientKey: t.clientKey,
+    saveKey: (key, cb) => { patchTv(id, { clientKey: key }); cb && cb(); },
   });
-  tv.on('prompt', () => { state.pairing = true; state.error = null; });
-  tv.on('connect', () => {
+  tv = me;
+  const live = () => tv === me; // ignora eventos de uma conexao antiga
+  me.on('prompt', () => { if (!live()) return; state.pairing = true; state.error = null; });
+  me.on('connect', () => {
+    if (!live()) return;
     state.connected = true; state.pairing = false; state.error = null;
-    if (!config.mac && config.ip) detectMac(config.ip).then((mac) => { config = saveConfig({ mac }); }).catch(() => {});
+    const rec = store.tvs.find((x) => x.id === id);
+    if (rec && !rec.mac) detectMac(rec.ip).then((mac) => patchTv(id, { mac })).catch(() => {});
   });
-  tv.on('close', () => { state.connected = false; });
-  tv.on('error', (e) => { state.connected = false; state.error = String(e && e.message || e); });
+  me.on('close', () => { if (live()) state.connected = false; });
+  me.on('error', (e) => { if (live()) { state.connected = false; state.error = String((e && e.message) || e); } });
 }
 
 function request(uri, payload) {
@@ -192,36 +215,76 @@ function discoverTvs(ms = 3000) {
 
 // --------------------------------------------------------------------- rotas
 const routes = {
-  'GET /api/status': async () => ({ ...state, ip: config.ip || null, mac: config.mac || null, paired: !!config.clientKey, name: config.name || null }),
+  'GET /api/status': async () => {
+    const t = cur();
+    return { ...state, ip: t.ip || null, mac: t.mac || null, paired: !!t.clientKey, name: t.name || null, id: t.id || null, needsName: !!t.id && t.named === false };
+  },
+  'GET /api/tvs': async () => ({
+    tvs: store.tvs.map((t) => ({ id: t.id, name: t.name, ip: t.ip, paired: !!t.clientKey, active: t.id === store.active, connected: t.id === store.active && state.connected })),
+  }),
   'POST /api/config': async (b) => {
     const ip = String(b.ip || '').trim();
     if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('IP invalido.');
-    const next = { ...config, ip };
-    if (b.mac) next.mac = String(b.mac).trim();
-    if (b.name) next.name = String(b.name).slice(0, 60);
     const uuid = b.uuid ? String(b.uuid).slice(0, 80) : undefined;
-    // mesma TV (mesmo uuid) com IP novo mantem o pareamento; outra TV exige novo pareamento
-    const sameTv = ip === config.ip || (uuid && uuid === config.uuid);
-    if (!sameTv) { delete next.clientKey; delete next.mac; }
-    if (uuid) next.uuid = uuid;
-    fs.writeFileSync(CONFIG_PATH, JSON.stringify(next, null, 2));
-    config = next;
+    // mesma TV (mesmo uuid ou IP) reaproveita o registro e o pareamento
+    let t = store.tvs.find((x) => (uuid && x.uuid === uuid) || x.ip === ip);
+    if (t) { t.ip = ip; if (uuid) t.uuid = uuid; }
+    else { t = { id: uuid || ip, ip, uuid, name: 'TV LG', named: false }; store.tvs.push(t); }
+    if (b.mac) t.mac = String(b.mac).trim();
+    if (b.name && t.named === false) t.name = String(b.name).slice(0, 60);
+    store.active = t.id;
+    persist();
     connect();
     return { ok: true };
   },
+  'POST /api/tvs/rename': async (b) => {
+    const name = String(b.name || '').trim().slice(0, 60);
+    if (!name) throw new Error('Nome vazio.');
+    if (!patchTv(String(b.id), { name, named: true })) throw new Error('TV nao encontrada.');
+    return { ok: true };
+  },
+  'POST /api/tvs/edit': async (b) => {
+    const t = store.tvs.find((x) => x.id === String(b.id));
+    if (!t) throw new Error('TV nao encontrada.');
+    if (b.name !== undefined) { const n = String(b.name).trim().slice(0, 60); if (n) { t.name = n; t.named = true; } }
+    let ipChanged = false;
+    if (b.ip !== undefined) {
+      const ip = String(b.ip).trim();
+      if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) throw new Error('IP invalido.');
+      ipChanged = ip !== t.ip; t.ip = ip;
+    }
+    if (b.mac !== undefined) t.mac = String(b.mac).trim() || undefined;
+    persist();
+    if (ipChanged && t.id === store.active) connect();
+    return { ok: true };
+  },
+  'POST /api/tvs/connect': async (b) => {
+    if (!store.tvs.some((x) => x.id === String(b.id))) throw new Error('TV nao encontrada.');
+    store.active = String(b.id); persist(); connect(); return { ok: true };
+  },
+  'POST /api/tvs/remove': async (b) => {
+    const id = String(b.id);
+    const i = store.tvs.findIndex((x) => x.id === id);
+    if (i < 0) throw new Error('TV nao encontrada.');
+    store.tvs.splice(i, 1);
+    if (store.active === id) { store.active = store.tvs[0] ? store.tvs[0].id : undefined; persist(); connect(); }
+    else persist();
+    return { ok: true };
+  },
   'POST /api/detect-mac': async () => {
-    if (!config.ip) throw new Error('Configure o IP primeiro.');
-    const mac = await detectMac(config.ip);
-    config = saveConfig({ mac });
+    const t = cur();
+    if (!t.ip) throw new Error('Configure o IP primeiro.');
+    const mac = await detectMac(t.ip);
+    patchTv(t.id, { mac });
     return { mac };
   },
-  'GET /api/discover': async () => ({ tvs: await discoverTvs() }),
+  'POST /api/discover': async () => ({ tvs: await discoverTvs() }),
   'POST /api/voice': async (b) => {
     const cmd = parseCommand(String(b.text || '').slice(0, 200));
     if (!cmd) throw new Error('Nao entendi. Ex.: "volume 20", "mudo", "entrada HDMI 1", "ligar".');
     switch (cmd.type) {
       case 'power':
-        if (cmd.on) { await wakeOnLan(config.mac); return { message: 'Ligando a TV...' }; }
+        if (cmd.on) { await wakeOnLan(cur().mac); return { message: 'Ligando a TV...' }; }
         await request('ssap://system/turnOff'); return { message: 'Desligando a TV...' };
       case 'mute': {
         const cur = await request('ssap://audio/getStatus');
@@ -248,7 +311,7 @@ const routes = {
   },
   'POST /api/power/toggle': async () => {
     if (state.connected) { await request('ssap://system/turnOff'); return { action: 'off' }; }
-    await wakeOnLan(config.mac); return { action: 'on' };
+    await wakeOnLan(cur().mac); return { action: 'on' };
   },
   'POST /api/reconnect': async () => { connect(); return { ok: true }; },
   'POST /api/key': async (b) => {
@@ -280,7 +343,7 @@ const routes = {
   },
   'POST /api/launch': async (b) => { await request('ssap://system.launcher/launch', { id: String(b.id) }); return { ok: true }; },
   'POST /api/power/off': async () => { await request('ssap://system/turnOff'); return { ok: true }; },
-  'POST /api/power/on': async () => { await wakeOnLan(config.mac); return { ok: true }; },
+  'POST /api/power/on': async () => { await wakeOnLan(cur().mac); return { ok: true }; },
 };
 
 // ------------------------------------------------------------------- servidor

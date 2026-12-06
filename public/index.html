@@ -24,6 +24,9 @@
   .dpad button { min-height:64px; font-size:22px; }
   .dpad .ok { background:var(--acc); font-size:16px; font-weight:600; }
   .card { background:var(--card); border-radius:16px; padding:12px; margin-top:14px; }
+  .muted { color:var(--mut); font-size:13px; margin:0; }
+  .tvrow { background:#0003; border-radius:12px; padding:10px; }
+  .tvhead { display:flex; align-items:center; gap:10px; }
   .card h2 { font-size:13px; font-weight:600; margin:0 0 10px; color:var(--mut); text-transform:uppercase; letter-spacing:.05em; }
   select, input { width:100%; font:inherit; color:var(--txt); background:var(--btn); border:0; border-radius:12px; padding:14px; margin-bottom:8px; }
   .toast { position:fixed; left:50%; bottom:24px; transform:translateX(-50%); background:#000c; padding:10px 16px; border-radius:12px; font-size:14px; opacity:0; transition:.2s; pointer-events:none; max-width:90%; }
@@ -79,7 +82,9 @@
   </div>
 
   <div class="card hidden" id="cfg">
-    <h2>Configuração</h2>
+    <h2>TVs salvas</h2>
+    <div id="saved" class="row"></div>
+    <h2>Adicionar TV</h2>
     <button id="scan" style="width:100%;margin-bottom:10px">Buscar TVs na rede</button>
     <div id="tvs" class="row"></div>
     <input id="ip" inputmode="decimal" placeholder="IP da TV (ex.: 192.168.x.x)">
@@ -104,7 +109,7 @@ async function api(path, body, retry = true) {
   const headers = { 'x-pin': localStorage.getItem('pin') || '' };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const r = await fetch(path, body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) });
-  const j = await r.json();
+  const j = await r.json().catch(() => ({ error: 'Resposta invalida do servidor (' + r.status + ').' }));
   if (r.status === 401 && retry) {
     const p = prompt('PIN de acesso (mostrado no terminal do servidor):');
     if (p) { localStorage.setItem('pin', p.trim()); return api(path, body, false); }
@@ -131,6 +136,36 @@ document.querySelectorAll('button[data-api]').forEach((b) => {
 // status
 let loadedInputs = false;
 let autoScanned = false;
+let askedName = null;
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+
+async function renderTvs() {
+  let r; try { r = await api('/api/tvs'); } catch { return; }
+  const box = $('#saved'); box.innerHTML = '';
+  if (!r.tvs.length) { box.appendChild(el('p', 'Nenhuma TV salva.', 'muted')); return; }
+  r.tvs.forEach((t) => {
+    const card = el('div', undefined, 'tvrow');
+    const head = el('div', undefined, 'tvhead');
+    head.appendChild(el('span', undefined, 'dot' + (t.connected ? ' on' : t.active && !t.paired ? ' pair' : '')));
+    const info = el('div'); info.appendChild(el('strong', t.name)); info.appendChild(el('div', t.ip + (t.active ? (t.connected ? ' · conectada' : ' · ativa') : ''), 'muted'));
+    head.appendChild(info); card.appendChild(head);
+    const acts = el('div', undefined, 'row r3'); acts.style.margin = '8px 0 0';
+    const bEdit = el('button', 'Editar'); bEdit.type = 'button';
+    bEdit.addEventListener('click', async () => {
+      const name = prompt('Nome da TV:', t.name); if (name === null) return;
+      const ip = prompt('IP da TV:', t.ip); if (ip === null) return;
+      const ok = await act('/api/tvs/edit', { id: t.id, name, ip }); if (ok) { toast('TV atualizada'); renderTvs(); }
+    });
+    const bConn = el('button', 'Reconectar'); bConn.type = 'button';
+    bConn.addEventListener('click', async () => { const ok = await act('/api/tvs/connect', { id: t.id }); if (ok) { toast('Conectando...'); setTimeout(renderTvs, 500); } });
+    const bDel = el('button', 'Remover'); bDel.type = 'button'; bDel.className = 'pwr-off';
+    bDel.addEventListener('click', async () => {
+      if (!confirm('Remover "' + t.name + '"? O pareamento será apagado.')) return;
+      const ok = await act('/api/tvs/remove', { id: t.id }); if (ok) { toast('TV removida'); renderTvs(); }
+    });
+    acts.append(bEdit, bConn, bDel); card.appendChild(acts); box.appendChild(card);
+  });
+}
 async function refresh() {
   try {
     const s = await api('/api/status');
@@ -140,6 +175,13 @@ async function refresh() {
     if (document.activeElement !== $('#mac')) $('#mac').value = s.mac || '';
     const pw = $('#pwr'); pw.textContent = s.connected ? 'Desligar' : 'Ligar'; pw.className = s.connected ? 'pwr-off' : 'pwr-on';
     $('#stxt').textContent = (s.name && s.connected ? s.name + ' · ' : '') + $('#stxt').textContent;
+    if (s.connected && s.needsName && askedName !== s.id) {
+      askedName = s.id;
+      const name = prompt('TV conectada! Dê um nome para ela:', s.name || 'TV LG');
+      await act('/api/tvs/rename', { id: s.id, name: (name && name.trim()) || s.name || 'TV LG' });
+      renderTvs();
+    }
+    if (!$('#cfg').classList.contains('hidden')) renderTvs();
     if (!s.ip && !autoScanned) { autoScanned = true; $('#cfg').classList.remove('hidden'); scan(); }
     if (s.connected && !loadedInputs) {
       loadedInputs = true;
@@ -175,7 +217,7 @@ $('#voiceForm').addEventListener('submit', async (e) => {
   const r = await act('/api/voice', { text });
   if (r) { toast(r.message); $('#voiceTxt').value = ''; }
 });
-$('#cfgBtn').addEventListener('click', () => $('#cfg').classList.toggle('hidden'));
+$('#cfgBtn').addEventListener('click', () => { $('#cfg').classList.toggle('hidden'); renderTvs(); });
 $('#saveCfg').addEventListener('click', async () => { const r = await act('/api/config', { ip: $('#ip').value, mac: $('#mac').value }); if (r) toast('Conectando...'); });
 $('#detectMac').addEventListener('click', async () => { const r = await act('/api/detect-mac'); if (r) { $('#mac').value = r.mac; toast('MAC: ' + r.mac); } });
 
