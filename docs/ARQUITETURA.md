@@ -111,4 +111,4 @@ A gravação é atômica (arquivo temporário e troca) e a versão anterior fica
 
 ## Execução no Windows
 
-`deploy/instalar.ps1` cria as tarefas agendadas `LGTV Controller` (roda `servidor.ps1`, com `TRUST_PROXY=1`) e `LGTV Tray` (compila `tray.cs` com o compilador do Windows PowerShell, que só aceita C# 5), além do atalho "Controle LG" no menu Iniciar. Log do servidor: `%LOCALAPPDATA%\lgtv-controller\server.log`. A bandeja usa as portas padrão (8787 e 8790) e o nome da tarefa fixos no código.
+`deploy/instalar.ps1` cria as tarefas agendadas `LGTV Controller` (roda `servidor.ps1`, com `TRUST_PROXY=1`) e `LGTV Tray` (compila `tray.cs` com o compilador do Windows PowerShell, que só aceita C# 5), além do atalho "Controle LG" no menu Iniciar. Log do servidor: `%LOCALAPPDATA%\lgtv-controller\server.log`. A bandeja usa as portas padrão (8787 e 8790) e o nome da tarefa fixos no código. Detalhes em [WINDOWS.md](WINDOWS.md).

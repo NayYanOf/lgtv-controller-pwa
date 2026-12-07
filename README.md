@@ -61,7 +61,7 @@ O servidor precisa ficar na mesma rede da TV, então roda num computador de casa
 powershell -ExecutionPolicy Bypass -File deploy/instalar.ps1
 ```
 
-Cria as tarefas que ligam o servidor e o ícone da bandeja ao entrar no Windows, e o atalho "Controle LG" no menu Iniciar. O ícone da bandeja abre o painel e liga ou para o servidor. Essa instalação escuta só em `127.0.0.1` (pensada para o túnel); para acessar pela rede local sem túnel, use `npm start`.
+Cria as tarefas que ligam o servidor e o ícone da bandeja ao entrar no Windows, e o atalho "Controle LG" no menu Iniciar. O ícone da bandeja abre o painel e liga ou para o servidor. Essa instalação escuta só em `127.0.0.1` (pensada para o túnel); para acessar pela rede local sem túnel, use `npm start`. Detalhes, manutenção e desinstalação: [docs/WINDOWS.md](docs/WINDOWS.md).
 
 ## Segurança
 

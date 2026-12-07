@@ -59,7 +59,7 @@ node -e "console.log(require('./voice').parseCommand('aumentar volume 5'))"
 | --- | --- |
 | `public/` | Recarregue a página |
 | `server.js`, `admin.js`, `voice.js`, `admin/index.html` | Reinicie o servidor |
-| `deploy/tray.cs`, `deploy/instalar.ps1` | Rode `deploy/instalar.ps1` de novo |
+| `deploy/tray.cs`, `deploy/instalar.ps1` | Rode `deploy/instalar.ps1` de novo (leia antes [docs/WINDOWS.md](docs/WINDOWS.md)) |
 
 ## Pendências
 
