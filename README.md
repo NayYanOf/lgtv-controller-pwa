@@ -47,6 +47,8 @@ Atalho "Controle LG" no menu Iniciar (liga o servidor, mostra o ícone na bandej
 
 Pendente para o futuro: **Cloudflare Access** na frente do domínio (login por e-mail dos familiares, gratuito) como segunda camada antes mesmo de a página do app abrir. Ainda não está ativo.
 
+Atalhos são por pessoa e por TV; ao adicionar atalhos numa TV, a janela "Apps da TV" oferece **reaproveitar os atalhos de outra TV** da mesma pessoa (copia sem duplicar, limite de 40).
+
 ## Aviso de segurança
 
 O acesso à API exige o PIN de uma pessoa cadastrada (8 dígitos para os novos; 5 erros bloqueiam o aparelho por 1 minuto, e há um limite global de verificações erradas por minuto). Sem o túnel a conexão é HTTP sem criptografia: use apenas em rede local confiável e não exponha a porta à internet. Para acesso de fora use o túnel (HTTPS).

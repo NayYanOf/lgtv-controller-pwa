@@ -624,6 +624,22 @@ const routes = {
     persist();
     return { shortcuts: list };
   },
+  // Atalhos salvos pela mesma pessoa em outras TVs (para reaproveitar)
+  'GET /api/shortcuts/others': async (b, q, c) => {
+    const mine = c.user.shortcuts || {};
+    return { tvs: store.tvs.filter((t) => t.id !== c.tvId && (mine[t.id] || []).length).map((t) => ({ id: t.id, name: t.name, shortcuts: mine[t.id] })) };
+  },
+  'POST /api/shortcuts/copy': async (b, q, c) => {
+    if (!c.tvId) throw new Error('Nenhuma TV selecionada.');
+    const from = String(b.from || '');
+    if (from === c.tvId || !tvRec(from)) throw new Error('TV de origem invalida.');
+    const src = (c.user.shortcuts && c.user.shortcuts[from]) || [];
+    c.user.shortcuts = c.user.shortcuts || {};
+    const list = (c.user.shortcuts[c.tvId] = c.user.shortcuts[c.tvId] || []);
+    for (const s of src) if (!list.some((x) => x.id === s.id) && list.length < 40) list.push({ id: s.id, title: s.title });
+    persist();
+    return { shortcuts: list };
+  },
   'POST /api/shortcuts/remove': async (b, q, c) => {
     c.user.shortcuts = c.user.shortcuts || {};
     c.user.shortcuts[c.tvId] = (c.user.shortcuts[c.tvId] || []).filter((x) => x.id !== String(b.id));

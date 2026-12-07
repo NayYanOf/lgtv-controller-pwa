@@ -492,7 +492,19 @@ $('#appsEdit').addEventListener('click', () => { editingApps = !editingApps; ren
 $('#appsAdd').addEventListener('click', async () => {
   const sh = openSheet('Apps da TV');
   const list = h('div', { class: 'picklist' }, h('p', { class: 'muted', text: 'Carregando...' }));
+  const reuse = h('div', { class: 'picklist' });
+  sh.body.appendChild(reuse);
   sh.body.appendChild(list);
+  api('/api/shortcuts/others').then((o) => {
+    if (sheet !== sh || !o.tvs.length) return;
+    reuse.appendChild(h('p', { class: 'muted', text: 'Reaproveitar atalhos de outra TV:' }));
+    o.tvs.forEach((t) => {
+      reuse.appendChild(h('button', { class: 'btn', type: 'button', onclick: async () => {
+        const ok = await act('/api/shortcuts/copy', { from: t.id });
+        if (ok) { shortcuts = ok.shortcuts; renderShortcuts(); toast('Atalhos copiados de ' + t.name); closeSheet(); }
+      } }, h('span', { text: t.name + ' (' + t.shortcuts.length + ')' })));
+    });
+  }).catch(() => {});
   let r = null; let msg = '';
   try { r = await api('/api/apps'); } catch (e) { msg = e.message; }
   if (sheet !== sh) return;
